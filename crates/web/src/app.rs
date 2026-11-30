@@ -22,7 +22,7 @@ const PAGE_TITLES: [&str; 14] = [
     "Console Log",
     "Translator",
     "Settings",
-    "Chat Test",
+    "Playground",
 ];
 const MEDIA_NAMES: [&str; 7] = [
     "Embedding",
@@ -455,7 +455,7 @@ struct ChatThread {
 /// Open-WebUI-style playground: model picker, thread list, message bubbles, composer.
 /// Memakai endpoint OpenAI-compatible `/v1/chat/completions` (non-streaming).
 #[component]
-fn ChatChat Test() -> impl IntoView {
+fn ChatPlayground() -> impl IntoView {
     let (models, set_models) = signal(Vec::<String>::new());
     let (model, set_model) = signal(String::new());
     let (threads, set_threads) = signal(vec![ChatThread {
@@ -616,7 +616,7 @@ fn ChatChat Test() -> impl IntoView {
                         }
                     />
                 </div>
-                <div class="chat-side-foot">"Chat Test · lokal"</div>
+                <div class="chat-side-foot">"Playground · lokal"</div>
             </aside>
 
             <div class="chat-main">
@@ -662,7 +662,7 @@ fn ChatChat Test() -> impl IntoView {
                     >
                         <div class="chat-welcome">
                             <div class="chat-welcome-mark">"A"</div>
-                            <h3>"Chat Test"</h3>
+                            <h3>"Playground"</h3>
                             <p>"Coba route /v1/chat/completions lewat model yang aktif."</p>
                         </div>
                     </Show>
@@ -1333,7 +1333,7 @@ pub fn App() -> impl IntoView {
                         <span class="nav-icon">{nav_icon("usage")}</span><span class="nav-text">"Usage"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 13) on:click=move |_| set_active_tab.set(13)>
-                        <span class="nav-icon">{nav_icon("chat")}</span><span class="nav-text">"Chat Test"</span>
+                        <span class="nav-icon">{nav_icon("chat")}</span><span class="nav-text">"Playground"</span>
                     </button>
 
                     <div class="nav-label">"Tools"</div>
@@ -1784,12 +1784,12 @@ pub fn App() -> impl IntoView {
                         <EmptyPage title="Translator" body="Terjemahan multiprovider akan tersedia di sini." />
                     </section>
 
-                    {/* 14 — Chat Test */}
+                    {/* 14 — Playground */}
                     <section class=move || page_class(active_tab.get(), 13)>
                         <div class="page-head">
-                            <div><h2 class="page-title">"Chat Test"</h2><p class="page-sub">"Coba model aktif lewat endpoint OpenAI-compatible."</p></div>
+                            <div><h2 class="page-title">"Playground"</h2><p class="page-sub">"Coba model aktif lewat endpoint OpenAI-compatible."</p></div>
                         </div>
-                        <ChatChat Test />
+                        <ChatPlayground />
                     </section>
 
                     {/* 13 — Settings */}
