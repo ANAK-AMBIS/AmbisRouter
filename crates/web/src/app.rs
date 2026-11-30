@@ -7,7 +7,7 @@ use leptos::task::spawn_local;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const PAGE_TITLES: [&str; 13] = [
+const PAGE_TITLES: [&str; 14] = [
     "Endpoint & Key",
     "Providers",
     "Combo & Vision Adapter",
@@ -21,6 +21,7 @@ const PAGE_TITLES: [&str; 13] = [
     "Console Log",
     "Translator",
     "Settings",
+    "Chat Test",
 ];
 const MEDIA_NAMES: [&str; 7] = [
     "Embedding",
@@ -143,6 +144,260 @@ fn EmptyPage(title: &'static str, body: &'static str) -> impl IntoView {
             <h3 class="empty-title">{title}</h3>
             <p class="empty-text">{body}</p>
             <span class="empty-tag">"Belum tersedia di build Rust"</span>
+        </div>
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct ChatMsg {
+    role: &'static str,
+    content: String,
+}
+
+#[derive(Clone)]
+struct ChatThread {
+    id: usize,
+    title: String,
+    messages: Vec<ChatMsg>,
+}
+
+/// Open-WebUI-style chat test: model picker, thread list, message bubbles, composer.
+/// Memakai endpoint OpenAI-compatible `/v1/chat/completions` (non-streaming).
+#[component]
+fn ChatPlayground() -> impl IntoView {
+    let (models, set_models) = signal(Vec::<String>::new());
+    let (model, set_model) = signal(String::new());
+    let (threads, set_threads) = signal(vec![ChatThread {
+        id: 0,
+        title: "New chat".to_owned(),
+        messages: vec![],
+    }]);
+    let (active_id, set_active_id) = signal(0usize);
+    let (next_id, set_next_id) = signal(1usize);
+    let (draft, set_draft) = signal(String::new());
+    let (busy, set_busy) = signal(false);
+    let (chat_error, set_chat_error) = signal(String::new());
+
+    spawn_local(async move {
+        match crate::api::get_json_plain("v1/models").await {
+            Ok(value) => {
+                let list: Vec<String> = value
+                    .get("data")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.get("id").and_then(Value::as_str))
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if list.is_empty() {
+                    set_chat_error.set("Belum ada model. Tambah koneksi provider dulu.".to_owned());
+                } else {
+                    set_model.set(list[0].clone());
+                }
+                set_models.set(list);
+            }
+            Err(e) => set_chat_error.set(format!("Gagal memuat model: {e}")),
+        }
+    });
+
+    let active_messages = move || {
+        let id = active_id.get();
+        threads
+            .get()
+            .into_iter()
+            .find(|thread| thread.id == id)
+            .map(|thread| thread.messages)
+            .unwrap_or_default()
+    };
+
+    let new_chat = move |_| {
+        let id = next_id.get();
+        set_next_id.set(id + 1);
+        set_threads.update(|list| {
+            list.push(ChatThread {
+                id,
+                title: "New chat".to_owned(),
+                messages: vec![],
+            })
+        });
+        set_active_id.set(id);
+        set_draft.set(String::new());
+        set_chat_error.set(String::new());
+    };
+
+    let send = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let text = draft.get().trim().to_owned();
+        let selected = model.get();
+        if text.is_empty() || selected.is_empty() || busy.get() {
+            return;
+        }
+        let thread_id = active_id.get();
+        set_chat_error.set(String::new());
+
+        let mut history = Vec::new();
+        for msg in active_messages() {
+            history.push(json!({ "role": msg.role, "content": msg.content }));
+        }
+        history.push(json!({ "role": "user", "content": text }));
+
+        set_threads.update(|list| {
+            if let Some(thread) = list.iter_mut().find(|thread| thread.id == thread_id) {
+                if thread.messages.is_empty() {
+                    thread.title = text.chars().take(28).collect();
+                }
+                thread.messages.push(ChatMsg {
+                    role: "user",
+                    content: text.clone(),
+                });
+            }
+        });
+        set_draft.set(String::new());
+        set_busy.set(true);
+
+        spawn_local(async move {
+            let body = json!({
+                "model": selected,
+                "messages": history,
+                "stream": false,
+                "temperature": 0.7,
+            });
+            match crate::api::post_json_plain("v1/chat/completions", &body).await {
+                Ok(value) => {
+                    let content = value
+                        .get("choices")
+                        .and_then(Value::as_array)
+                        .and_then(|choices| choices.first())
+                        .and_then(|choice| choice.get("message"))
+                        .and_then(|message| message.get("content"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("(respons kosong)")
+                        .to_owned();
+                    set_threads.update(|list| {
+                        if let Some(thread) = list.iter_mut().find(|thread| thread.id == thread_id) {
+                            thread.messages.push(ChatMsg {
+                                role: "assistant",
+                                content,
+                            });
+                        }
+                    });
+                }
+                Err(e) => {
+                    set_chat_error.set(e);
+                    set_threads.update(|list| {
+                        if let Some(thread) = list.iter_mut().find(|thread| thread.id == thread_id) {
+                            thread.messages.push(ChatMsg {
+                                role: "assistant",
+                                content: "(gagal memanggil model)".to_owned(),
+                            });
+                        }
+                    });
+                }
+            }
+            set_busy.set(false);
+        });
+    };
+
+    view! {
+        <div class="chat-layout">
+            <aside class="chat-side">
+                <button class="chat-new" type="button" on:click=new_chat>"+ New chat"</button>
+                <div class="chat-history">
+                    <For
+                        each=move || threads.get()
+                        key=|thread| thread.id
+                        children=move |thread: ChatThread| {
+                            view! {
+                                <button
+                                    class=move || {
+                                        if active_id.get() == thread.id { "chat-item active" } else { "chat-item" }
+                                    }
+                                    type="button"
+                                    on:click=move |_| set_active_id.set(thread.id)
+                                >
+                                    <span class="chat-item-glyph">"◌"</span>
+                                    <span class="chat-item-title">{thread.title.clone()}</span>
+                                </button>
+                            }
+                        }
+                    />
+                </div>
+                <div class="chat-side-foot">"Chat test · lokal"</div>
+            </aside>
+
+            <div class="chat-main">
+                <div class="chat-head">
+                    <select
+                        class="chat-model"
+                        prop:value=move || model.get()
+                        on:change=move |ev| set_model.set(event_target_value(&ev))
+                    >
+                        <For
+                            each=move || models.get()
+                            key=|id| id.clone()
+                            children=move |id: String| {
+                                let value = id.clone();
+                                view! { <option value=value>{id}</option> }
+                            }
+                        />
+                    </select>
+                    <span class="badge badge-live">"OpenAI-compatible /v1"</span>
+                </div>
+
+                <div class="chat-messages">
+                    <Show
+                        when=move || active_messages().is_empty()
+                        fallback=move || view! {
+                            <For
+                                each=move || {
+                                    active_messages()
+                                        .into_iter()
+                                        .enumerate()
+                                        .collect::<Vec<_>>()
+                                }
+                                key=|(index, _)| *index
+                                children=move |(_, msg): (usize, ChatMsg)| {
+                                    view! {
+                                        <div class=move || {
+                                            if msg.role == "user" { "chat-msg user" } else { "chat-msg assistant" }
+                                        }>
+                                            <div class="chat-avatar">
+                                                {if msg.role == "user" { "You" } else { "A" }}
+                                            </div>
+                                            <div class="chat-bubble">{msg.content.clone()}</div>
+                                        </div>
+                                    }
+                                }
+                            />
+                        }
+                    >
+                        <div class="chat-welcome">
+                            <div class="chat-welcome-mark">"A"</div>
+                            <h3>"Chat Test"</h3>
+                            <p>"Coba route /v1/chat/completions lewat model yang aktif."</p>
+                        </div>
+                    </Show>
+                </div>
+
+                <form class="composer" on:submit=send>
+                    <textarea
+                        placeholder="Kirim pesan..."
+                        prop:value=move || draft.get()
+                        on:input=move |ev| set_draft.set(event_target_value(&ev))
+                    ></textarea>
+                    <button class="send-btn" type="submit" disabled=move || busy.get()>
+                        {move || if busy.get() { "…" } else { "↑" }}
+                    </button>
+                </form>
+                <div class=move || {
+                    if chat_error.get().is_empty() { "chat-note hidden" } else { "chat-note" }
+                }>
+                    {move || chat_error.get()}
+                </div>
+            </div>
         </div>
     }
 }
@@ -559,6 +814,9 @@ pub fn App() -> impl IntoView {
                     </button>
                     <button class=move || tab_class(active_tab.get(), 3) on:click=move |_| set_active_tab.set(3)>
                         <span class="nav-icon">"U"</span><span class="nav-text">"Usage"</span>
+                    </button>
+                    <button class=move || tab_class(active_tab.get(), 13) on:click=move |_| set_active_tab.set(13)>
+                        <span class="nav-icon">"T"</span><span class="nav-text">"Chat Test"</span>
                     </button>
 
                     <div class="nav-label">"Tools"</div>
@@ -1006,6 +1264,14 @@ pub fn App() -> impl IntoView {
                     </section>
                     <section class=move || page_class(active_tab.get(), 11)>
                         <EmptyPage title="Translator" body="Terjemahan multiprovider akan tersedia di sini." />
+                    </section>
+
+                    {/* 14 — Chat Test */}
+                    <section class=move || page_class(active_tab.get(), 13)>
+                        <div class="page-head">
+                            <div><h2 class="page-title">"Chat Test"</h2><p class="page-sub">"Coba model aktif lewat endpoint OpenAI-compatible."</p></div>
+                        </div>
+                        <ChatPlayground />
                     </section>
 
                     {/* 13 — Settings */}

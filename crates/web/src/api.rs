@@ -66,3 +66,20 @@ pub async fn send_json(method: &str, path: &str, body: &Value) -> Result<Value, 
     let resp = auth_request(req).send().await.map_err(|e| e.to_string())?;
     parse(resp).await
 }
+
+/// Endpoint OpenAI-compatible (/v1/*), tanpa prefix /api.
+pub async fn get_json_plain(path: &str) -> Result<Value, String> {
+    let resp = Request::get(&format!("/{path}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    parse(resp).await
+}
+
+pub async fn post_json_plain(path: &str, body: &Value) -> Result<Value, String> {
+    let req = Request::post(&format!("/{path}"))
+        .json(body)
+        .map_err(|e| e.to_string())?;
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    parse(resp).await
+}
