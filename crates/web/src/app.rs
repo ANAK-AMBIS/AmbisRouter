@@ -5,7 +5,8 @@ use ambis_shared::{ApiKey, Combo, Connection, Settings};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 const PAGE_TITLES: [&str; 14] = [
     "Endpoint & Key",
@@ -68,6 +69,144 @@ fn is_error(v: &Value) -> bool {
     num(v, "status") >= 400.0
 }
 
+#[derive(Clone, Copy, Default)]
+struct GraphAgg {
+    requests: usize,
+    errors: usize,
+    latency: f64,
+    tokens: u64,
+}
+
+fn add_agg(agg: &mut GraphAgg, errors: usize, latency: f64, tokens: u64) {
+    agg.requests += 1;
+    agg.errors += errors;
+    agg.latency += latency;
+    agg.tokens += tokens;
+}
+
+#[derive(Clone)]
+struct GraphNode {
+    id: String,
+    label: String,
+    kind: &'static str,
+    x: f64,
+    y: f64,
+    requests: usize,
+    errors: usize,
+    latency: f64,
+    tokens: u64,
+}
+
+#[derive(Clone)]
+struct GraphEdge {
+    from: String,
+    to: String,
+    weight: usize,
+}
+
+#[derive(Clone)]
+enum GraphDrag {
+    Pan { cx: f64, cy: f64, px: f64, py: f64 },
+    Node { id: String, cx: f64, cy: f64, x: f64, y: f64 },
+}
+
+fn graph_node(id: String, label: String, kind: &'static str, x: f64, y: f64, agg: &GraphAgg) -> GraphNode {
+    GraphNode {
+        id,
+        label,
+        kind,
+        x,
+        y,
+        requests: agg.requests,
+        errors: agg.errors,
+        latency: if agg.requests == 0 { 0.0 } else { agg.latency / agg.requests as f64 },
+        tokens: agg.tokens,
+    }
+}
+
+/// Grafik trafik: gateway → provider → model, agregat dari usage.jsonl.
+fn build_graph(usage: &[Value]) -> (Vec<GraphNode>, Vec<GraphEdge>) {
+    let mut total = GraphAgg::default();
+    let mut by_provider: BTreeMap<String, GraphAgg> = BTreeMap::new();
+    let mut by_model: BTreeMap<(String, String), GraphAgg> = BTreeMap::new();
+
+    for entry in usage {
+        let provider = field(entry, "provider");
+        let model = field(entry, "model");
+        let errors = if is_error(entry) { 1 } else { 0 };
+        let latency = num(entry, "latency_ms");
+        let tokens = (num(entry, "prompt_tokens") + num(entry, "completion_tokens")) as u64;
+        add_agg(&mut total, errors, latency, tokens);
+        if !provider.is_empty() {
+            add_agg(by_provider.entry(provider.clone()).or_default(), errors, latency, tokens);
+            if !model.is_empty() {
+                add_agg(by_model.entry((provider.clone(), model)).or_default(), errors, latency, tokens);
+            }
+        }
+    }
+
+    let mut providers: Vec<_> = by_provider.into_iter().collect();
+    providers.sort_by(|a, b| b.1.requests.cmp(&a.1.requests).then_with(|| a.0.cmp(&b.0)));
+    providers.truncate(12);
+
+    let mut nodes = vec![graph_node(
+        "gateway".to_owned(),
+        "Gateway".to_owned(),
+        "gateway",
+        500.0,
+        350.0,
+        &total,
+    )];
+    let mut edges = Vec::new();
+    let count = providers.len().max(1);
+
+    for (index, (name, agg)) in providers.iter().enumerate() {
+        let angle = -std::f64::consts::FRAC_PI_2
+            + index as f64 * std::f64::consts::TAU / count as f64;
+        let px = 500.0 + 250.0 * angle.cos();
+        let py = 350.0 + 150.0 * angle.sin();
+        let pid = format!("p:{name}");
+        nodes.push(graph_node(pid.clone(), name.clone(), "provider", px, py, agg));
+        edges.push(GraphEdge {
+            from: "gateway".to_owned(),
+            to: pid.clone(),
+            weight: agg.requests,
+        });
+
+        let mut models: Vec<_> = by_model
+            .iter()
+            .filter(|((provider, _), _)| provider == name)
+            .map(|((_, model), stats)| (model.clone(), *stats))
+            .collect();
+        models.sort_by(|a, b| b.1.requests.cmp(&a.1.requests).then_with(|| a.0.cmp(&b.0)));
+        let picked: Vec<_> = models.into_iter().take(6).collect();
+        let model_count = picked.len().max(1);
+        for (position, (model_name, model_agg)) in picked.into_iter().enumerate() {
+            let fan = (position as f64 - (model_count - 1) as f64 / 2.0) * 0.55;
+            let theta = angle + fan;
+            let x = px + 76.0 * theta.cos();
+            let y = py + 70.0 * theta.sin();
+            let mid = format!("m:{name}:{model_name}");
+            nodes.push(graph_node(mid.clone(), model_name, "model", x, y, &model_agg));
+            edges.push(GraphEdge {
+                from: pid.clone(),
+                to: mid,
+                weight: model_agg.requests,
+            });
+        }
+    }
+
+    (nodes, edges)
+}
+
+fn graph_pos(nodes: &[GraphNode], id: &str) -> (f64, f64) {
+    nodes
+        .iter()
+        .find(|node| node.id == id)
+        .map(|node| (node.x, node.y))
+        .unwrap_or((500.0, 350.0))
+}
+
 fn matches_query(text: &str, query: &str) -> bool {
     query.is_empty() || text.to_lowercase().contains(&query.to_lowercase())
 }
@@ -85,6 +224,37 @@ fn cat_class(category: &str) -> &'static str {
         "free" => "p-avatar cat-free",
         "webCookie" => "p-avatar cat-cookie",
         _ => "p-avatar cat-apikey",
+    }
+}
+
+// Ikon sidebar: path SVG (Lucide), satu path per ikon.
+fn icon_path(name: &str) -> &'static str {
+    match name {
+        "brand" => "M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm-5.7-8.5-3.5 6m4.9-6 3.5 6",
+        "key" => "M2.6 17.4A2 2 0 0 0 2 18.8V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.2a2 2 0 0 0 1.4-.6l.8-.8a6.5 6.5 0 1 0-4-4zm13.4-9.9 3.5-3.5",
+        "providers" => "M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7zm-17.7-9L12 12l8.7-5M12 22V12",
+        "combo" => "m12.8 2.2a2 2 0 0 0-1.6 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8zm-9.6 10.1 8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9m-18.8 5.3 8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9",
+        "usage" => "M3 3v18h18M18 17V9M13 17V5M8 17v-3",
+        "chat" => "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+        "quota" => "m12 14 4-4M3.3 19a10 10 0 1 1 17.4 0",
+        "token" => "M9 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm6 10a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM3 6v6a4 4 0 0 0 4 4h8",
+        "cli" => "m4 17 6-6-6-6M12 19h8",
+        "media" => "M3 3h18v18H3zm18 12-5-5L5 21M8.5 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z",
+        "proxy" => "M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm-6 0V8m-3 9 3-5 3 5",
+        "skills" => "m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3zM5 3v4M3 5h4m12 12v4m-2-2h4",
+        "console" => "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M16 13H8m8 4H8m2-8H8",
+        "translator" => "m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1m14 20-5-10-5 10m2-4h6",
+        "settings" => "M20 7h-9M14 17H5m11-13a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+        _ => "",
+    }
+}
+
+fn nav_icon(name: &'static str) -> impl IntoView {
+    let d = icon_path(name);
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d=d />
+        </svg>
     }
 }
 
@@ -117,6 +287,127 @@ fn page_class(current: usize, index: usize) -> &'static str {
         "page"
     } else {
         "page hidden"
+    }
+}
+
+#[derive(Clone)]
+struct DropdownItem {
+    value: String,
+    label: String,
+    group: &'static str,
+}
+
+fn group_rows(items: Vec<DropdownItem>) -> Vec<(DropdownItem, Option<&'static str>)> {
+    let mut last = "";
+    items
+        .into_iter()
+        .map(|item| {
+            let header = if !item.group.is_empty() && item.group != last {
+                last = item.group;
+                Some(item.group)
+            } else {
+                None
+            };
+            (item, header)
+        })
+        .collect()
+}
+
+// Native select tidak bisa di-theme popup-nya. ponytail: klik di luar pakai scrim,
+// bukan listener global; ganti kalau butuh keyboard navigation penuh.
+fn dropdown(
+    class: &'static str,
+    placeholder: &'static str,
+    selected: impl Fn() -> String + Send + Sync + 'static,
+    items: impl Fn() -> Vec<DropdownItem> + Send + Sync + 'static,
+    on_select: impl Fn(String) + Send + Sync + 'static,
+) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let selected = Arc::new(selected);
+    let items = Arc::new(items);
+    let on_select = Arc::new(on_select);
+
+    let label = {
+        let (selected, items) = (Arc::clone(&selected), Arc::clone(&items));
+        move || {
+            let value = selected();
+            items()
+                .into_iter()
+                .find(|item| item.value == value)
+                .map(|item| item.label)
+                .unwrap_or_else(|| placeholder.to_owned())
+        }
+    };
+
+    view! {
+        <div class="dropdown">
+            <button
+                type="button"
+                class=move || format!("dd-trigger {class}{}", if open.get() { " open" } else { "" })
+                aria-haspopup="listbox"
+                aria-expanded=move || open.get().to_string()
+                on:click=move |_| open.update(|v| *v = !*v)
+                on:keydown=move |ev| {
+                    if ev.key() == "Escape" {
+                        open.set(false);
+                    }
+                }
+            >
+                <span class="dd-value">{label}</span>
+                <svg class="dd-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                </svg>
+            </button>
+            <Show when=move || open.get()>
+                <div class="dd-scrim" on:click=move |_| open.set(false)></div>
+                <div class="dd-menu" role="listbox">
+                    <For
+                        each={
+                            let items = Arc::clone(&items);
+                            move || group_rows(items())
+                        }
+                        key=|row| row.0.value.clone()
+                        children={
+                            let on_select = Arc::clone(&on_select);
+                            let selected = Arc::clone(&selected);
+                            move |(item, header)| {
+                                let value = item.value;
+                                let text = item.label;
+                                let choose = {
+                                    let on_select = Arc::clone(&on_select);
+                                    let value = value.clone();
+                                    move |_| {
+                                        on_select(value.clone());
+                                        open.set(false);
+                                    }
+                                };
+                                let active = Arc::new({
+                                    let selected = Arc::clone(&selected);
+                                    move || selected() == value
+                                });
+                                let is_active = Arc::clone(&active);
+                                view! {
+                                    <div class="dd-row">
+                                        <Show when=move || header.is_some()>
+                                            <div class="dd-group">{header.unwrap_or("")}</div>
+                                        </Show>
+                                        <button
+                                            type="button"
+                                            class=move || if is_active() { "dd-option active" } else { "dd-option" }
+                                            role="option"
+                                            aria-selected=move || active().to_string()
+                                            on:click=choose
+                                        >
+                                            {text}
+                                        </button>
+                                    </div>
+                                }
+                            }
+                        }
+                    />
+                </div>
+            </Show>
+        </div>
     }
 }
 
@@ -161,10 +452,10 @@ struct ChatThread {
     messages: Vec<ChatMsg>,
 }
 
-/// Open-WebUI-style chat test: model picker, thread list, message bubbles, composer.
+/// Open-WebUI-style playground: model picker, thread list, message bubbles, composer.
 /// Memakai endpoint OpenAI-compatible `/v1/chat/completions` (non-streaming).
 #[component]
-fn ChatPlayground() -> impl IntoView {
+fn ChatChat Test() -> impl IntoView {
     let (models, set_models) = signal(Vec::<String>::new());
     let (model, set_model) = signal(String::new());
     let (threads, set_threads) = signal(vec![ChatThread {
@@ -325,25 +616,20 @@ fn ChatPlayground() -> impl IntoView {
                         }
                     />
                 </div>
-                <div class="chat-side-foot">"Chat test · lokal"</div>
+                <div class="chat-side-foot">"Chat Test · lokal"</div>
             </aside>
 
             <div class="chat-main">
                 <div class="chat-head">
-                    <select
-                        class="chat-model"
-                        prop:value=move || model.get()
-                        on:change=move |ev| set_model.set(event_target_value(&ev))
-                    >
-                        <For
-                            each=move || models.get()
-                            key=|id| id.clone()
-                            children=move |id: String| {
-                                let value = id.clone();
-                                view! { <option value=value>{id}</option> }
-                            }
-                        />
-                    </select>
+                    {dropdown(
+                        "chat-model",
+                        "— pilih model —",
+                        move || model.get(),
+                        move || models.get().into_iter()
+                            .map(|id| DropdownItem { value: id.clone(), label: id, group: "" })
+                            .collect(),
+                        move |value| set_model.set(value),
+                    )}
                     <span class="badge badge-live">"OpenAI-compatible /v1"</span>
                 </div>
 
@@ -397,6 +683,237 @@ fn ChatPlayground() -> impl IntoView {
                 }>
                     {move || chat_error.get()}
                 </div>
+            </div>
+        </div>
+    }
+}
+
+/// Papan node graph interaktif untuk Usage: drag node, pan, zoom, klik detail.
+#[component]
+fn UsageGraph(usage: ReadSignal<Vec<Value>>) -> impl IntoView {
+    let (selected, set_selected) = signal(None::<String>);
+    let (offsets, set_offsets) = signal(BTreeMap::<String, (f64, f64)>::new());
+    let (pan, set_pan) = signal((0.0_f64, 0.0_f64));
+    let (zoom, set_zoom) = signal(1.0_f64);
+    let drag = RwSignal::new(None::<GraphDrag>);
+
+    let state = move || {
+        let (nodes, edges) = build_graph(&usage.get());
+        let moved = offsets.get();
+        let nodes = nodes
+            .into_iter()
+            .map(|mut node| {
+                if let Some((x, y)) = moved.get(&node.id) {
+                    node.x = *x;
+                    node.y = *y;
+                }
+                node
+            })
+            .collect::<Vec<_>>();
+        (nodes, edges)
+    };
+
+    let related = move || -> BTreeSet<String> {
+        let mut ids = BTreeSet::new();
+        if let Some(id) = selected.get() {
+            ids.insert(id.clone());
+            for edge in state().1 {
+                if edge.from == id {
+                    ids.insert(edge.to);
+                } else if edge.to == id {
+                    ids.insert(edge.from);
+                }
+            }
+        }
+        ids
+    };
+
+    let board_down = move |ev: leptos::ev::PointerEvent| {
+        let (px, py) = pan.get();
+        drag.set(Some(GraphDrag::Pan {
+            cx: ev.client_x() as f64,
+            cy: ev.client_y() as f64,
+            px,
+            py,
+        }));
+        set_selected.set(None);
+    };
+    let board_move = move |ev: leptos::ev::PointerEvent| {
+        let Some(action) = drag.get() else {
+            return;
+        };
+        let cx = ev.client_x() as f64;
+        let cy = ev.client_y() as f64;
+        match action {
+            GraphDrag::Pan { cx: sx, cy: sy, px, py } => {
+                set_pan.set((px + cx - sx, py + cy - sy));
+            }
+            GraphDrag::Node { id, cx: sx, cy: sy, x, y } => {
+                set_offsets.update(|map| {
+                    map.insert(id, (x + cx - sx, y + cy - sy));
+                });
+            }
+        }
+    };
+    let board_up = move |_| drag.set(None);
+    let on_wheel = move |ev: leptos::ev::WheelEvent| {
+        ev.prevent_default();
+        let step = if ev.delta_y() < 0.0 { 1.1 } else { 1.0 / 1.1 };
+        set_zoom.update(|value| *value = (*value * step).clamp(0.45, 2.4));
+    };
+    let reset = move |_| {
+        set_zoom.set(1.0);
+        set_pan.set((0.0, 0.0));
+        set_offsets.set(BTreeMap::new());
+    };
+
+    view! {
+        <div class="card graph-card">
+            <div class="graph-head">
+                <div>
+                    <h3 class="section-title">"Traffic graph"</h3>
+                    <p class="section-sub">"Alur request: gateway → provider → model"</p>
+                </div>
+                <div class="graph-tools">
+                    <button class="graph-btn" type="button" title="Perbesar" aria-label="Perbesar" on:click=move |_| set_zoom.update(|value| *value = (*value * 1.2).min(2.4))>"+"</button>
+                    <button class="graph-btn" type="button" title="Perkecil" aria-label="Perkecil" on:click=move |_| set_zoom.update(|value| *value = (*value / 1.2).max(0.45))>"−"</button>
+                    <button class="graph-btn graph-btn-wide" type="button" on:click=reset>"Reset"</button>
+                </div>
+            </div>
+
+            <div
+                class="graph-board"
+                on:pointerdown=board_down
+                on:pointermove=board_move
+                on:pointerup=board_up
+                on:pointercancel=board_up
+                on:pointerleave=board_up
+                on:wheel=on_wheel
+            >
+                <div
+                    class="graph-world"
+                    style=move || {
+                        let (x, y) = pan.get();
+                        format!("transform:translate({x:.1}px,{y:.1}px) scale({})", zoom.get())
+                    }
+                >
+                    <svg class="graph-edges" width="1000" height="700" viewBox="0 0 1000 700" aria-hidden="true">
+                        <For
+                            each=move || state().1
+                            key=|edge| format!("{}>{}", edge.from, edge.to)
+                            children=move |edge: GraphEdge| {
+                                let from = edge.from.clone();
+                                let to = edge.to.clone();
+                                let from_class = from.clone();
+                                let to_class = to.clone();
+                                let width = (1.0 + (edge.weight as f64).sqrt() * 0.6).min(6.0);
+                                view! {
+                                    <path
+                                        d=move || {
+                                            let nodes = state().0;
+                                            let a = graph_pos(&nodes, &from);
+                                            let b = graph_pos(&nodes, &to);
+                                            format!("M {:.1} {:.1} L {:.1} {:.1}", a.0, a.1, b.0, b.1)
+                                        }
+                                        class=move || {
+                                            let id = selected.get();
+                                            if id.as_deref() == Some(from_class.as_str())
+                                                || id.as_deref() == Some(to_class.as_str())
+                                            {
+                                                "graph-edge active"
+                                            } else {
+                                                "graph-edge"
+                                            }
+                                        }
+                                        stroke-width=width
+                                    />
+                                }
+                            }
+                        />
+                    </svg>
+                    <For
+                        each=move || state().0
+                        key=|node| node.id.clone()
+                        children=move |node: GraphNode| {
+                            let id_style = node.id.clone();
+                            let id_class = node.id.clone();
+                            let id_drag = node.id.clone();
+                            let id_click = node.id.clone();
+                            let kind = node.kind;
+                            let label = node.label.clone();
+                            let nx = node.x;
+                            let ny = node.y;
+                            let size = (24.0 + (node.requests as f64).sqrt().min(38.0)).round();
+                            view! {
+                                <button
+                                    type="button"
+                                    class=move || {
+                                        let highlight = related();
+                                        let mut classes = format!("graph-node kind-{kind}");
+                                        if selected.get().as_deref() == Some(id_class.as_str()) {
+                                            classes.push_str(" selected");
+                                        } else if !highlight.is_empty() && !highlight.contains(&id_class) {
+                                            classes.push_str(" dim");
+                                        }
+                                        classes
+                                    }
+                                    style=move || {
+                                        let (x, y) = offsets.get().get(&id_style).copied().unwrap_or((nx, ny));
+                                        format!("left:{x:.1}px;top:{y:.1}px;width:{size:.0}px;height:{size:.0}px")
+                                    }
+                                    on:pointerdown=move |ev: leptos::ev::PointerEvent| {
+                                        ev.stop_propagation();
+                                        drag.set(Some(GraphDrag::Node {
+                                            id: id_drag.clone(),
+                                            cx: ev.client_x() as f64,
+                                            cy: ev.client_y() as f64,
+                                            x: nx,
+                                            y: ny,
+                                        }));
+                                        set_selected.set(Some(id_click.clone()));
+                                    }
+                                >
+                                    <span class="graph-node-label">{label}</span>
+                                </button>
+                            }
+                        }
+                    />
+                </div>
+            </div>
+
+            <div class="graph-legend">
+                <span><i class="graph-dot gateway"></i>"Gateway"</span>
+                <span><i class="graph-dot provider"></i>"Provider"</span>
+                <span><i class="graph-dot model"></i>"Model"</span>
+                <span>"Tebal garis = jumlah request"</span>
+                <span>"Drag node · drag kosong = pan · scroll = zoom"</span>
+            </div>
+
+            <div class="graph-detail">
+                <Show
+                    when=move || selected.get().is_some()
+                    fallback=move || view! { <div class="graph-detail-empty">"Klik node untuk melihat statistiknya."</div> }
+                >
+                    {move || {
+                        let nodes = state().0;
+                        let id = selected.get().unwrap_or_default();
+                        let Some(node) = nodes.iter().find(|node| node.id == id).cloned() else {
+                            return view! {}.into_any();
+                        };
+                        view! {
+                            <div class="graph-detail-head">
+                                <strong>{node.label.clone()}</strong>
+                                <span class="badge badge-count">{node.kind}</span>
+                            </div>
+                            <div class="graph-detail-grid">
+                                <div class="graph-detail-item"><span>"Request"</span><b>{node.requests.to_string()}</b></div>
+                                <div class="graph-detail-item"><span>"Error"</span><b>{node.errors.to_string()}</b></div>
+                                <div class="graph-detail-item"><span>"Avg latency"</span><b>{format!("{:.0} ms", node.latency)}</b></div>
+                                <div class="graph-detail-item"><span>"Token"</span><b>{node.tokens.to_string()}</b></div>
+                            </div>
+                        }.into_any()
+                    }}
+                </Show>
             </div>
         </div>
     }
@@ -794,7 +1311,7 @@ pub fn App() -> impl IntoView {
                     <span class="t-dot t-red"></span><span class="t-dot t-yellow"></span><span class="t-dot t-green"></span>
                 </div>
                 <div class="brand">
-                    <div class="brand-mark">"A"</div>
+                    <div class="brand-mark">{nav_icon("brand")}</div>
                     <div>
                         <div class="brand-title">"AmbisRouter"</div>
                         <div class="brand-sub">"Rust gateway · v0.1"</div>
@@ -804,30 +1321,30 @@ pub fn App() -> impl IntoView {
                 <nav class="nav">
                     <div class="nav-label">"Dashboard"</div>
                     <button class=move || tab_class(active_tab.get(), 0) on:click=move |_| set_active_tab.set(0)>
-                        <span class="nav-icon">"E"</span><span class="nav-text">"Endpoint & Key"</span>
+                        <span class="nav-icon">{nav_icon("key")}</span><span class="nav-text">"Endpoint & Key"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 1) on:click=move |_| set_active_tab.set(1)>
-                        <span class="nav-icon">"P"</span><span class="nav-text">"Providers"</span>
+                        <span class="nav-icon">{nav_icon("providers")}</span><span class="nav-text">"Providers"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 2) on:click=move |_| set_active_tab.set(2)>
-                        <span class="nav-icon">"C"</span><span class="nav-text">"Combo & Vision Adapter"</span>
+                        <span class="nav-icon">{nav_icon("combo")}</span><span class="nav-text">"Combo & Vision Adapter"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 3) on:click=move |_| set_active_tab.set(3)>
-                        <span class="nav-icon">"U"</span><span class="nav-text">"Usage"</span>
+                        <span class="nav-icon">{nav_icon("usage")}</span><span class="nav-text">"Usage"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 13) on:click=move |_| set_active_tab.set(13)>
-                        <span class="nav-icon">"T"</span><span class="nav-text">"Chat Test"</span>
+                        <span class="nav-icon">{nav_icon("chat")}</span><span class="nav-text">"Chat Test"</span>
                     </button>
 
                     <div class="nav-label">"Tools"</div>
                     <button class=move || tab_class(active_tab.get(), 4) on:click=move |_| set_active_tab.set(4)>
-                        <span class="nav-icon">"Q"</span><span class="nav-text">"Quota Tracker"</span>
+                        <span class="nav-icon">{nav_icon("quota")}</span><span class="nav-text">"Quota Tracker"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 5) on:click=move |_| set_active_tab.set(5)>
-                        <span class="nav-icon">"T"</span><span class="nav-text">"Token Saver"</span>
+                        <span class="nav-icon">{nav_icon("token")}</span><span class="nav-text">"Token Saver"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 6) on:click=move |_| set_active_tab.set(6)>
-                        <span class="nav-icon">&gt;</span><span class="nav-text">"CLI Tools"</span>
+                        <span class="nav-icon">{nav_icon("cli")}</span><span class="nav-text">"CLI Tools"</span>
                     </button>
                     <button
                         class=move || tab_class(active_tab.get(), 7)
@@ -837,7 +1354,7 @@ pub fn App() -> impl IntoView {
                             if next { set_active_tab.set(7); }
                         }
                     >
-                        <span class="nav-icon">"M"</span><span class="nav-text">"Media Providers"</span>
+                        <span class="nav-icon">{nav_icon("media")}</span><span class="nav-text">"Media Providers"</span>
                         <span class=move || if media_open.get() { "nav-chevron open" } else { "nav-chevron" }>"›"</span>
                     </button>
                     <div class=move || if media_open.get() { "subnav" } else { "subnav hidden" }>
@@ -862,19 +1379,19 @@ pub fn App() -> impl IntoView {
 
                     <div class="nav-label">"System"</div>
                     <button class=move || tab_class(active_tab.get(), 8) on:click=move |_| set_active_tab.set(8)>
-                        <span class="nav-icon">"X"</span><span class="nav-text">"Proxy Pools"</span>
+                        <span class="nav-icon">{nav_icon("proxy")}</span><span class="nav-text">"Proxy Pools"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 9) on:click=move |_| set_active_tab.set(9)>
-                        <span class="nav-icon">"S"</span><span class="nav-text">"Skills"</span>
+                        <span class="nav-icon">{nav_icon("skills")}</span><span class="nav-text">"Skills"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 10) on:click=move |_| set_active_tab.set(10)>
-                        <span class="nav-icon">"L"</span><span class="nav-text">"Console Log"</span>
+                        <span class="nav-icon">{nav_icon("console")}</span><span class="nav-text">"Console Log"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 11) on:click=move |_| set_active_tab.set(11)>
-                        <span class="nav-icon">"R"</span><span class="nav-text">"Translator"</span>
+                        <span class="nav-icon">{nav_icon("translator")}</span><span class="nav-text">"Translator"</span>
                     </button>
                     <button class=move || tab_class(active_tab.get(), 12) on:click=move |_| set_active_tab.set(12)>
-                        <span class="nav-icon">"G"</span><span class="nav-text">"Settings"</span>
+                        <span class="nav-icon">{nav_icon("settings")}</span><span class="nav-text">"Settings"</span>
                     </button>
                 </nav>
 
@@ -1201,6 +1718,7 @@ pub fn App() -> impl IntoView {
                                 <div class="stat-foot">"prompt + completion"</div>
                             </div>
                         </div>
+                        <UsageGraph usage=usage />
                         <div class="card table-card">
                             <div class="section-head"><h3 class="section-title">"Detail request"</h3><span class="muted">"log terbaru"</span></div>
                             <div class="table-wrap">
@@ -1271,7 +1789,7 @@ pub fn App() -> impl IntoView {
                         <div class="page-head">
                             <div><h2 class="page-title">"Chat Test"</h2><p class="page-sub">"Coba model aktif lewat endpoint OpenAI-compatible."</p></div>
                         </div>
-                        <ChatPlayground />
+                        <ChatChat Test />
                     </section>
 
                     {/* 13 — Settings */}
@@ -1359,22 +1877,33 @@ pub fn App() -> impl IntoView {
                 >
                     <div class="modal-body form-grid">
                         <label class="field field-wide"><span>"Preset 9router"</span>
-                            <select on:change=move |ev| {
-                                let id = event_target_value(&ev);
-                                if let Some(p) = get(&id) {
-                                    set_c_provider.set(p.id.to_owned());
-                                    set_c_name.set(p.name.to_owned());
-                                    if !p.auth_type.is_empty() { set_c_auth.set(p.auth_type.to_owned()); }
-                                    if !p.base_url.is_empty() { set_c_base.set(p.base_url.to_owned()); }
-                                }
-                            }>
-                                <option value="">"— pilih preset —"</option>
-                                <optgroup label="Web cookie"><For each=move || presets("webCookie") key=|p| p.id children=move |p| view! { <option value=p.id>{p.name}</option> } /></optgroup>
-                                <optgroup label="OAuth"><For each=move || presets("oauth") key=|p| p.id children=move |p| view! { <option value=p.id>{p.name}</option> } /></optgroup>
-                                <optgroup label="Free tier"><For each=move || presets("freeTier") key=|p| p.id children=move |p| view! { <option value=p.id>{p.name}</option> } /></optgroup>
-                                <optgroup label="Free"><For each=move || presets("free") key=|p| p.id children=move |p| view! { <option value=p.id>{p.name}</option> } /></optgroup>
-                                <optgroup label="API key"><For each=move || presets("apikey") key=|p| p.id children=move |p| view! { <option value=p.id>{p.name}</option> } /></optgroup>
-                            </select>
+                            {dropdown(
+                                "",
+                                "— pilih preset —",
+                                move || c_provider.get(),
+                                || {
+                                    [("webCookie", "Web cookie"), ("oauth", "OAuth"), ("freeTier", "Free tier"), ("free", "Free"), ("apikey", "API key")]
+                                        .into_iter()
+                                        .flat_map(|(category, group)| {
+                                            presets(category).into_iter()
+                                                .map(move |p| DropdownItem {
+                                                    value: p.id.to_owned(),
+                                                    label: p.name.to_owned(),
+                                                    group,
+                                                })
+                                                .collect::<Vec<_>>()
+                                        })
+                                        .collect()
+                                },
+                                move |id| {
+                                    if let Some(p) = get(&id) {
+                                        set_c_provider.set(p.id.to_owned());
+                                        set_c_name.set(p.name.to_owned());
+                                        if !p.auth_type.is_empty() { set_c_auth.set(p.auth_type.to_owned()); }
+                                        if !p.base_url.is_empty() { set_c_base.set(p.base_url.to_owned()); }
+                                    }
+                                },
+                            )}
                         </label>
                         <label class="field"><span>"Provider id"</span><input placeholder="openrouter" value=move || c_provider.get() on:input=move |ev| set_c_provider.set(event_target_value(&ev)) /></label>
                         <label class="field"><span>"Nama"</span><input placeholder="Nama koneksi" value=move || c_name.get() on:input=move |ev| set_c_name.set(event_target_value(&ev)) /></label>
@@ -1389,5 +1918,39 @@ pub fn App() -> impl IntoView {
                 </form>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropdown_group_header_only_on_first_item() {
+        let rows = group_rows(vec![
+            DropdownItem { value: "1".into(), label: "A".into(), group: "OAuth" },
+            DropdownItem { value: "2".into(), label: "B".into(), group: "OAuth" },
+            DropdownItem { value: "3".into(), label: "C".into(), group: "Free" },
+        ]);
+        let headers: Vec<_> = rows.iter().map(|(_, header)| *header).collect();
+        assert_eq!(headers, vec![Some("OAuth"), None, Some("Free")]);
+    }
+
+    #[test]
+    fn graph_aggregates_usage_into_gateway_provider_model() {
+        let usage = vec![
+            json!({ "provider": "openai", "model": "gpt-4o", "status": 200, "latency_ms": 100, "prompt_tokens": 10, "completion_tokens": 5 }),
+            json!({ "provider": "openai", "model": "gpt-4o", "status": 500, "latency_ms": 300, "prompt_tokens": 20, "completion_tokens": 5 }),
+            json!({ "provider": "anthropic", "model": "claude", "status": 200, "latency_ms": 200, "prompt_tokens": 30, "completion_tokens": 10 }),
+        ];
+        let (nodes, edges) = build_graph(&usage);
+        assert_eq!(nodes.len(), 5);
+        let gateway = nodes.iter().find(|node| node.id == "gateway").unwrap();
+        assert_eq!((gateway.requests, gateway.errors, gateway.tokens), (3, 1, 80));
+        assert_eq!(gateway.latency, 200.0);
+        let openai = nodes.iter().find(|node| node.id == "p:openai").unwrap();
+        assert_eq!((openai.requests, openai.errors, openai.latency), (2, 1, 200.0));
+        assert!(edges.iter().any(|edge| edge.from == "gateway" && edge.to == "p:openai" && edge.weight == 2));
+        assert!(edges.iter().any(|edge| edge.from == "p:openai" && edge.to == "m:openai:gpt-4o" && edge.weight == 2));
     }
 }
