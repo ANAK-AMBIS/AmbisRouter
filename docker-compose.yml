@@ -1,0 +1,19 @@
+services:
+  ambis-router:
+    build: .
+    image: ambis-router:local
+    ports:
+      - "20128:20128"
+    volumes:
+      - ambis-data:/data
+    environment:
+      PORT: "20128"
+      DATA_DIR: /data
+      WEB_DIST: /app/crates/web/dist
+      RUST_LOG: info
+      # JWT_SECRET: ganti di produksi
+      # INITIAL_PASSWORD: ganti di produksi
+    restart: unless-stopped
+
+volumes:
+  ambis-data:
