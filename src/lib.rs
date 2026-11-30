@@ -228,6 +228,48 @@ async fn stats(State(state): State<Arc<Components>>) -> Result<Json<serde_json::
     })))
 }
 
+/// URL katalog model untuk provider dengan endpoint /models publik.
+/// Hanya URL allowlisted (preset/env), bukan baseUrl bebas dari klien.
+fn models_catalog_url(provider: &str) -> Option<String> {
+    (provider == "openrouter").then(|| {
+        std::env::var("OPENROUTER_MODELS_URL")
+            .unwrap_or_else(|_| "https://openrouter.ai/api/v1/models".to_owned())
+    })
+}
+
+async fn upstream_model_ids(url: &str, api_key: Option<&str>) -> Vec<String> {
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+    else {
+        return vec![];
+    };
+    let mut request = client.get(url);
+    if let Some(key) = api_key {
+        request = request.bearer_auth(key);
+    }
+    let Ok(response) = request.send().await else {
+        return vec![];
+    };
+    if !response.status().is_success() {
+        return vec![];
+    }
+    let Ok(value) = response.json::<serde_json::Value>().await else {
+        return vec![];
+    };
+    value
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
+                .map(|id| format!("openrouter/{id}"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value> {
     let snap = state.loader.snapshot();
     let mut ids: Vec<String> = snap
@@ -237,8 +279,21 @@ async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
         .chain(snap.combos.iter().map(|c| c.name.clone()))
         .collect();
     for conn in &snap.connections {
+        if !conn.is_active {
+            continue;
+        }
         if let Some(model) = conn.string("model") {
             ids.push(format!("{}/{}", conn.provider, model));
+        }
+        if let Some(list) = conn.object("models").and_then(serde_json::Value::as_array) {
+            for model in list.iter().filter_map(serde_json::Value::as_str) {
+                ids.push(format!("{}/{}", conn.provider, model));
+            }
+        }
+        if let Some(url) = models_catalog_url(&conn.provider) {
+            ids.extend(
+                upstream_model_ids(&url, conn.string("apiKey").as_deref()).await,
+            );
         }
     }
     ids.sort();

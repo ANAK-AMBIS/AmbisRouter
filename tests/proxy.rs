@@ -9,7 +9,7 @@ use axum::{
     },
     response::IntoResponse,
     routing::post,
-    Router,
+    Json, Router,
 };
 use futures_util::stream;
 use serde_json::{json, Map, Value};
@@ -128,4 +128,79 @@ async fn forwards_sse_and_requires_local_key() {
         .await
         .unwrap();
     assert_eq!(models["data"][0]["id"], "openai/gpt-4o-mini");
+}
+
+async fn upstream_models() -> impl IntoResponse {
+    Json(json!({ "data": [
+        { "id": "anthropic/claude-3.5-sonnet" },
+        { "id": "openai/gpt-4o-mini" }
+    ] }))
+}
+
+fn openrouter_components() -> Components {
+    let mut data = Map::new();
+    data.insert("apiKey".into(), json!("router-secret"));
+    let snapshot = Snapshot {
+        connections: vec![Connection {
+            id: "conn-or".into(),
+            provider: "openrouter".into(),
+            auth_type: "apiKey".into(),
+            name: None,
+            email: None,
+            priority: 0,
+            is_active: true,
+            data: Value::Object(data),
+        }],
+        ..Default::default()
+    };
+    let path = std::env::temp_dir().join(format!(
+        "ambis-models-{}-{}.jsonl",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    Components::from_store(Arc::new(StaticStore(snapshot)), path)
+}
+
+#[tokio::test]
+async fn models_lists_openrouter_catalog_from_allowlisted_url() {
+    let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_addr = upstream_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(upstream_listener, axum::routing::get(upstream_models))
+            .await
+            .unwrap();
+    });
+    std::env::set_var(
+        "OPENROUTER_MODELS_URL",
+        format!("http://{upstream_addr}/models"),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router(openrouter_components()))
+            .await
+            .unwrap();
+    });
+
+    let models: Value = reqwest::Client::new()
+        .get(format!("http://{addr}/v1/models"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ids: Vec<&str> = models["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"openrouter/anthropic/claude-3.5-sonnet"));
+    assert!(ids.contains(&"openrouter/openai/gpt-4o-mini"));
+    std::env::remove_var("OPENROUTER_MODELS_URL");
 }
