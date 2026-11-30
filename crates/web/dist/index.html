@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AmbisRouter</title>
+    
+<script type="module">
+import init, * as bindings from '/ambis-web-3372913c187eacbb.js';
+
+const wasm = await init({ module_or_path: '/ambis-web-ad3d1d694f0162c7_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>
+    <link rel="stylesheet" href="/style-5ca1ad1145ca7377.css" integrity="sha384-Oh50K7nZfWsAC1UTLN17wYKps/+MxqXosaW07/bzFULkxxffit1+JQjESZS38C03"/>
+    
+  <link rel="modulepreload" href="/ambis-web-3372913c187eacbb.js" crossorigin="anonymous" integrity="sha384-SEWjbY3vdLWTdxj7auCQ53QjLlKyIioCijKxbWT/E2AbATbx/CmemRfeEnZdSsv+"><link rel="preload" href="/ambis-web-ad3d1d694f0162c7_bg.wasm" crossorigin="anonymous" integrity="sha384-KEgxuzAtpQwp7YDdakFnWIhSI0oJnEq0DRw692YIA0XRjqPVc5sR8DitMsd+FHIu" as="fetch" type="application/wasm"></head>
+  <body></body>
+</html>
