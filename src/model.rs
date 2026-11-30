@@ -1,0 +1,56 @@
+use crate::contracts::{BridgeError, ModelResolver, Route, Snapshot};
+
+#[derive(Default)]
+pub struct ComboModelResolver;
+
+impl ComboModelResolver {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl ModelResolver for ComboModelResolver {
+    fn resolve(&self, snap: &Snapshot, requested: &str) -> Result<Vec<Route>, BridgeError> {
+        let mut name = strip_marker(requested);
+
+        // Maksimal dua lompatan alias; siklus a→b→a berhenti di sini.
+        // ponytail: hard cap 2, bukan visited-set; ganti ke visited-set kalau chain >2 diperlukan.
+        for _ in 0..2 {
+            match snap.aliases.get(&name) {
+                Some(target) => name = strip_marker(target),
+                None => break,
+            }
+        }
+
+        if let Some(combo) = snap.combos.iter().find(|c| c.name == name) {
+            // ponytail: anggota combo tidak di-resolve lewat alias secara rekursif;
+            // tiap anggota langsung diparse sebagai provider/model.
+            return combo
+                .models
+                .iter()
+                .map(|m| route_from_model(strip_marker(m), Some(combo.name.clone())))
+                .collect();
+        }
+
+        Ok(vec![route_from_model(name, None)?])
+    }
+}
+
+fn strip_marker(s: &str) -> String {
+    s.replace("[1m]", "")
+}
+
+fn route_from_model(model: String, combo_name: Option<String>) -> Result<Route, BridgeError> {
+    let (provider, model) = match model.split_once('/') {
+        Some((p, m)) => (p.to_owned(), m.to_owned()),
+        None => ("openai".to_owned(), model),
+    };
+    if provider.is_empty() || model.is_empty() {
+        return Err(BridgeError::NotFound(format!("{provider}/{model}")));
+    }
+    Ok(Route {
+        provider,
+        model,
+        combo_name,
+    })
+}
