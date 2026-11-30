@@ -1,7 +1,7 @@
 //! Parity endpoint usage 9router. Sumber data: `Snapshot.usage_history` /
 //! `request_details` hasil import SQLite.
 
-use crate::{Components, Snapshot};
+use crate::{usage::read_events, Components, Snapshot};
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -95,6 +95,7 @@ fn ts_ms(value: &Value) -> Option<i64> {
         .get("timestamp")
         .or_else(|| value.get("ts"))
         .or_else(|| value.get("tsMs"))
+        .or_else(|| value.get("ts_ms"))
     {
         return ts_ms(raw);
     }
@@ -161,15 +162,19 @@ fn period_start(period: Option<&str>) -> Option<i64> {
     }
 }
 
+fn row_in_period(row: &Value, start: Option<i64>) -> bool {
+    match (ts_ms(row), start) {
+        (Some(ts), Some(start)) => ts >= start,
+        // Baris tanpa timestamp tak dibuang supaya data import tidak hilang.
+        _ => true,
+    }
+}
+
 fn filtered<'a>(snap: &'a Snapshot, period: Option<&str>) -> Vec<&'a Value> {
     let start = period_start(period);
     snap.usage_history
         .iter()
-        .filter(|row| match (ts_ms(row), start) {
-            (Some(ts), Some(start)) => ts >= start,
-            // Baris tanpa timestamp tak dibuang supaya data import tidak hilang.
-            _ => true,
-        })
+        .filter(|row| row_in_period(row, start))
         .collect()
 }
 
@@ -182,8 +187,10 @@ fn bump(map: &mut Map<String, Value>, key: &str, tokens: u64, cost: f64) {
     entry["cost"] = json!(entry["cost"].as_f64().unwrap_or(0.0) + cost);
 }
 
-fn stats_value(snap: &Snapshot, period: Option<&str>) -> Value {
-    let rows = filtered(snap, period);
+fn stats_value(snap: &Snapshot, period: Option<&str>, runtime: &[Value]) -> Value {
+    let mut rows = filtered(snap, period);
+    let start = period_start(period);
+    rows.extend(runtime.iter().filter(|row| row_in_period(row, start)));
     let mut total_requests = 0u64;
     let mut total_prompt = 0u64;
     let mut total_completion = 0u64;
@@ -270,7 +277,16 @@ pub async fn stats(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let snap = state.loader.snapshot();
-    json_response(stats_value(&snap, query.get("period").map(String::as_str)))
+    let runtime: Vec<Value> = read_events(&state.usage_path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|event| serde_json::to_value(event).ok())
+        .collect();
+    json_response(stats_value(
+        &snap,
+        query.get("period").map(String::as_str),
+        &runtime,
+    ))
 }
 
 /// GET /api/usage/history — sama seperti stats.

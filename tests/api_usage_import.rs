@@ -1,9 +1,11 @@
-use ambis_router::admin_api::{import, usage};
+use ambis_router::admin_api::{import, usage, usage_extra};
 use ambis_router::config_store::JsonConfigStore;
 use ambis_router::{Components, Snapshot, StaticStore};
-use axum::extract::State;
+use axum::body::to_bytes;
+use axum::extract::{Query, State};
 use rusqlite::{params, Connection};
-use serde_json::json;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -99,5 +101,44 @@ async fn import_reads_sqlite_fixture_and_invalidates_loader() {
         Some(dir) => std::env::set_var("DATA_DIR", dir),
         None => std::env::remove_var("DATA_DIR"),
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn stats_counts_runtime_usage_jsonl() {
+    let root = temp_root("runtime-stats");
+    std::fs::create_dir_all(&root).unwrap();
+    let usage_path = root.join("usage.jsonl");
+    let ts_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let event = json!({
+        "ts_ms": ts_ms,
+        "model": "openrouter/openai/gpt-4o-mini",
+        "provider": "openrouter",
+        "connection_id": "conn-1",
+        "status": 200,
+        "latency_ms": 42,
+        "prompt_tokens": 10,
+        "completion_tokens": 2,
+    });
+    std::fs::write(&usage_path, format!("{event}\n")).unwrap();
+
+    let components = Arc::new(Components::from_store(
+        Arc::new(StaticStore(Snapshot::default())),
+        usage_path,
+    ));
+    let response = usage_extra::stats(State(components), Query(HashMap::new())).await;
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let stats: Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(stats["totalRequests"], json!(1));
+    assert_eq!(stats["totalPromptTokens"], json!(10));
+    assert_eq!(stats["totalCompletionTokens"], json!(2));
+    assert_eq!(
+        stats["byModel"]["openrouter/openai/gpt-4o-mini"]["requests"],
+        json!(1)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -369,12 +369,14 @@ async fn chat(State(state): State<Arc<Components>>, _headers: HeaderMap, body: B
                     .cloned()
                     .unwrap_or_else(|| HeaderValue::from_static("text/event-stream"));
                 let stream = translate_stream(res.stream, state.res_translator.clone(), target, source);
-                let _ = state.usage.record(usage_event(
+                if let Err(e) = state.usage.record(usage_event(
                     &route,
                     &conn,
                     status,
                     started.elapsed().as_millis() as u64,
-                ));
+                )) {
+                    tracing::warn!(error = %e, "usage record failed");
+                }
                 return Response::builder()
                     .status(status)
                     .header(CONTENT_TYPE, content_type)
@@ -389,11 +391,13 @@ async fn chat(State(state): State<Arc<Components>>, _headers: HeaderMap, body: B
         }
     }
 
-    let _ = state.usage.record(usage_event_without_conn(
+    if let Err(e) = state.usage.record(usage_event_without_conn(
         &requested,
         last_status,
         started.elapsed().as_millis() as u64,
-    ));
+    )) {
+        tracing::warn!(error = %e, "usage record failed");
+    }
     error_response(last_status, &last_error)
 }
 

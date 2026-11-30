@@ -37,6 +37,9 @@ pub fn read_events(path: &Path) -> Result<Vec<UsageEvent>, BridgeError> {
     // ponytail: baris kosong di tengah file dianggap error; writer tidak pernah menulisnya.
     BufReader::new(file)
         .lines()
-        .map(|line| Ok(serde_json::from_str(&line?)?))
+        .map(|line| {
+            let line = line?;
+            Ok(serde_json::from_str(line.trim_start_matches('\u{feff}'))?)
+        })
         .collect()
 }
