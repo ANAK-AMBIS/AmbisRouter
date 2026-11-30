@@ -1,0 +1,216 @@
+//! Parity endpoint settings 9router yang belum ada di `settings.rs`.
+
+use crate::{ApiError, Components, Settings, Snapshot};
+use axum::extract::State;
+use axum::http::{header::CACHE_CONTROL, HeaderValue};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+fn json_response(value: Value, no_store: bool) -> Response {
+    let mut res = Json(value).into_response();
+    if no_store {
+        res.headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    res
+}
+
+fn extra(settings: &Settings) -> Map<String, Value> {
+    settings.extra.as_object().cloned().unwrap_or_default()
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+        _ => false,
+    }
+}
+
+fn first<'a>(map: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().find_map(|key| map.get(*key))
+}
+
+fn bool_from(map: &Map<String, Value>, keys: &[&str], default: bool) -> bool {
+    match first(map, keys) {
+        Some(v) => truthy(Some(v)),
+        None => default,
+    }
+}
+
+fn string_from(map: &Map<String, Value>, keys: &[&str]) -> String {
+    first(map, keys)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+pub fn settings_view(snap: &Snapshot) -> Value {
+    let map = extra(&snap.settings);
+    let mut view = snap.settings.to_value();
+    let out = view
+        .as_object_mut()
+        .expect("Settings::to_value always returns an object");
+    out.insert("enableRequestLogs".into(), json!(true));
+    out.insert("enableTranslator".into(), json!(false));
+    out.insert("hasPassword".into(), json!(truthy(map.get("password"))));
+    out.insert(
+        "oidcConfigured".into(),
+        json!(bool_from(
+            &map,
+            &[
+                "oidcConfigured",
+                "oidcEnabled",
+                "oidc",
+                "oidcIssuer",
+                "oidcClientId"
+            ],
+            false
+        )),
+    );
+    view
+}
+
+/// GET /api/settings — bentuk 9router + `Cache-Control: no-store`.
+pub async fn settings_get(State(state): State<Arc<Components>>) -> Response {
+    let snap = state.loader.snapshot();
+    json_response(settings_view(&snap), true)
+}
+
+/// PATCH /api/settings — patch arbitrary; field sensitif dibuang, password
+/// hanya ditandai (tidak disimpan plaintext).
+pub async fn settings_patch(
+    State(state): State<Arc<Components>>,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    let Some(mut patch) = body.as_object().cloned() else {
+        return Err(ApiError::bad("patch must be an object"));
+    };
+    patch.remove("password");
+    patch.remove("mitmSudoEncrypted");
+    let new_password = patch
+        .remove("newPassword")
+        .or_else(|| patch.remove("new_password"));
+    patch.remove("currentPassword");
+    patch.remove("current_password");
+
+    let mut snap = (*state.loader.snapshot()).clone();
+    snap.settings.apply(&Value::Object(patch));
+    if truthy(new_password.as_ref()) {
+        // ponytail: marker boolean saja; tidak ada hash password di crate ini.
+        if !snap.settings.extra.is_object() {
+            snap.settings.extra = json!({});
+        }
+        if let Some(map) = snap.settings.extra.as_object_mut() {
+            map.insert("password".into(), json!(true));
+        }
+    }
+    state.config.save(&snap)?;
+    state.loader.invalidate();
+    Ok(json_response(settings_view(&snap), true))
+}
+
+/// GET /api/settings/require-login.
+pub async fn require_login(State(state): State<Arc<Components>>) -> Response {
+    let snap = state.loader.snapshot();
+    let map = extra(&snap.settings);
+    json_response(
+        json!({
+            "requireLogin": bool_from(&map, &["requireLogin", "require_login"], true),
+            "tunnelDashboardAccess": bool_from(
+                &map,
+                &["tunnelDashboardAccess", "tunnel_dashboard_access"],
+                false
+            ),
+            "tunnelUrl": string_from(&map, &["tunnelUrl", "tunnel_url"]),
+            "tailscaleUrl": string_from(&map, &["tailscaleUrl", "tailscale_url"]),
+        }),
+        false,
+    )
+}
+
+fn body_key<'a>(body: &'a Value, keys: &[&str]) -> Option<&'a Value> {
+    let map = body.as_object()?;
+    keys.iter().find_map(|key| map.get(*key))
+}
+
+fn db_value(body: &Value, keys: &[&str]) -> Value {
+    body_key(body, keys).cloned().unwrap_or_else(|| json!([]))
+}
+
+fn parse<T: DeserializeOwned>(value: Value, label: &str) -> Result<T, ApiError> {
+    serde_json::from_value(value).map_err(|e| ApiError::bad(format!("invalid {label}: {e}")))
+}
+
+/// Export seluruh snapshot dalam bentuk 9router.
+pub async fn database_export(State(state): State<Arc<Components>>) -> Response {
+    let snap = state.loader.snapshot();
+    json_response(
+        json!({
+            "settings": snap.settings.to_value(),
+            "providerConnections": snap.connections,
+            "providerNodes": snap.nodes,
+            "proxyPools": snap.proxy_pools,
+            "apiKeys": snap.api_keys,
+            "combos": snap.combos,
+            "modelAliases": snap.aliases,
+            "customModels": snap.custom_models,
+            "mitmAlias": snap.mitm_alias,
+            "pricing": snap.pricing,
+        }),
+        false,
+    )
+}
+
+/// Snapshot dari body export 9router. Nama field baru dan lama diterima supaya
+/// round-trip stabil.
+fn snapshot_from_database(body: &Value) -> Result<Snapshot, ApiError> {
+    let mut settings = Settings::default();
+    settings.apply(body_key(body, &["settings"]).unwrap_or(&Value::Null));
+
+    let pricing = body_key(body, &["pricing"]).cloned().unwrap_or(Value::Null);
+
+    Ok(Snapshot {
+        settings,
+        connections: parse(
+            db_value(body, &["providerConnections", "connections"]),
+            "connections",
+        )?,
+        nodes: parse(db_value(body, &["providerNodes", "nodes"]), "nodes")?,
+        api_keys: parse(db_value(body, &["apiKeys", "api_keys"]), "apiKeys")?,
+        combos: parse(db_value(body, &["combos"]), "combos")?,
+        aliases: parse::<HashMap<String, String>>(
+            db_value(body, &["modelAliases", "aliases"]),
+            "modelAliases",
+        )?,
+        pricing,
+        custom_models: parse(
+            db_value(body, &["customModels", "custom_models"]),
+            "customModels",
+        )?,
+        disabled_models: HashMap::new(),
+        mitm_alias: parse(db_value(body, &["mitmAlias", "mitm_alias"]), "mitmAlias")?,
+        proxy_pools: parse(db_value(body, &["proxyPools", "proxy_pools"]), "proxyPools")?,
+        usage_history: Vec::new(),
+        request_details: Vec::new(),
+    })
+}
+
+/// POST /api/settings/database — destruktif, menimpa seluruh snapshot.
+pub async fn database_import(
+    State(state): State<Arc<Components>>,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    let snap = snapshot_from_database(&body)?;
+    // ponytail: irrevocable — snapshot lama (termasuk usage) tak bisa dikembalikan.
+    state.config.save(&snap)?;
+    state.loader.invalidate();
+    Ok(json_response(json!({ "success": true }), false))
+}
