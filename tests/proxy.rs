@@ -1,0 +1,131 @@
+use ambis_router::{
+    router, ApiKey, Components, Connection, Settings, Snapshot, StaticStore,
+};
+use axum::{
+    body::{Body, Bytes},
+    http::{
+        header::{AUTHORIZATION, CONTENT_TYPE},
+        StatusCode,
+    },
+    response::IntoResponse,
+    routing::post,
+    Router,
+};
+use futures_util::stream;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+use tokio::net::TcpListener;
+
+async fn upstream_chat() -> impl IntoResponse {
+    let chunks = vec![
+        Ok::<_, std::convert::Infallible>(Bytes::from("data: {\"choices\":[]}\n\n")),
+        Ok::<_, std::convert::Infallible>(Bytes::from("data: [DONE]\n\n")),
+    ];
+    (
+        StatusCode::OK,
+        [(CONTENT_TYPE, "text/event-stream")],
+        Body::from_stream(stream::iter(chunks)),
+    )
+}
+
+fn components(base_url: &str) -> Components {
+    let mut data = Map::new();
+    data.insert("baseUrl".into(), json!(base_url));
+    data.insert("apiKey".into(), json!("upstream-secret"));
+    data.insert("model".into(), json!("gpt-4o-mini"));
+
+    let snapshot = Snapshot {
+        settings: Settings {
+            require_api_key: true,
+            ..Default::default()
+        },
+        connections: vec![Connection {
+            id: "conn-1".into(),
+            provider: "openai".into(),
+            auth_type: "apiKey".into(),
+            name: None,
+            email: None,
+            priority: 0,
+            is_active: true,
+            data: Value::Object(data),
+        }],
+        api_keys: vec![ApiKey {
+            id: "key-1".into(),
+            key: "local-secret".into(),
+            name: None,
+            machine_id: None,
+            is_active: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let path = std::env::temp_dir().join(format!(
+        "ambis-proxy-{}-{}.jsonl",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    Components::from_store(Arc::new(StaticStore(snapshot)), path)
+}
+
+#[tokio::test]
+async fn forwards_sse_and_requires_local_key() {
+    let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_addr = upstream_listener.local_addr().unwrap();
+    let upstream = Router::new().route("/v1/chat/completions", post(upstream_chat));
+    tokio::spawn(async move {
+        axum::serve(upstream_listener, upstream).await.unwrap();
+    });
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router(components(&format!("http://{upstream_addr}/v1"))),
+        )
+        .await
+        .unwrap();
+    });
+
+    let client = reqwest::Client::new();
+    let base = format!("http://{addr}");
+
+    let res = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header(AUTHORIZATION, "Bearer local-secret")
+        .json(&json!({ "model": "openai/gpt-4o-mini", "messages": [], "stream": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res
+        .headers()
+        .get(CONTENT_TYPE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("text/event-stream"));
+    assert!(res.text().await.unwrap().contains("[DONE]"));
+
+    let denied = client
+        .post(format!("{base}/v1/chat/completions"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+    let models: Value = client
+        .get(format!("{base}/v1/models"))
+        .header(AUTHORIZATION, "Bearer local-secret")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(models["data"][0]["id"], "openai/gpt-4o-mini");
+}
