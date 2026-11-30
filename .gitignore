@@ -1,3 +1,7 @@
 /target
 .env
 *.jsonl
+web/node_modules
+web/dist
+.tmp/
+local-data/

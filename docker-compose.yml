@@ -9,7 +9,7 @@ services:
     environment:
       PORT: "20128"
       DATA_DIR: /data
-      WEB_DIST: /app/crates/web/dist
+      WEB_DIST: /app/web/dist
       RUST_LOG: info
       # JWT_SECRET: ganti di produksi
       # INITIAL_PASSWORD: ganti di produksi

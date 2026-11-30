@@ -143,7 +143,7 @@ pub fn router(components: Components) -> Router {
     let web_dir = std::env::var("WEB_DIST")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("crates/web/dist")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/dist")
         });
     let index = web_dir.join("index.html");
 

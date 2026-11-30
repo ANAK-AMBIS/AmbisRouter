@@ -1,13 +1,13 @@
 # AmbisRouter
 
-Gateway Rust + dashboard Leptos (full Rust → WASM) untuk 9router. Satu binary, satu alamat `http://localhost:20128`.
+Gateway Rust + dashboard Svelte 5 + Vite + TypeScript untuk 9router. Satu binary, satu alamat `http://localhost:20128`.
 
 ## Arsitektur
 
 ```
-crates/shared  tipe serde murni (dipakai server + WASM)
-crates/web     dashboard Leptos client-only, build pakai trunk
-src/           server axum: gateway /v1/* + CRUD /api/* + OAuth + static UI
+web/           dashboard Svelte 5 + Vite + TypeScript, build pakai npm → web/dist
+crates/shared  tipe serde murni (dipakai server)
+src/           server axum: gateway /v1/* + CRUD /api/* + OAuth + static UI (web/dist)
 ```
 
 Konfigurasi sumber kebenaran: `DATA_DIR/ambis-config.json` (atomic write). SQLite 9router dibaca sekali lewat `POST /api/import/9router`, lalu tidak dipakai lagi saat runtime.
@@ -25,10 +25,19 @@ Windows (PowerShell):
 Manual:
 
 ```
-rustup target add wasm32-unknown-unknown
-cd crates/web && trunk build --release && cd ../..
+cd web && npm ci && npm run build && cd ..
 cargo run --release
 ```
+
+Pakai `npm install` kalau `web/package-lock.json` belum ada.
+
+Frontend dev (Vite hot reload, backend jalan terpisah):
+
+```
+cd web && npm install && npm run dev
+```
+
+Backend tetap `cargo run --release` untuk API; `WEB_DIST` arah ke `web/dist` hasil build.
 
 Docker:
 
@@ -42,7 +51,7 @@ Buka `http://localhost:20128`.
 
 - `DATA_DIR` — default `~/.9router`
 - `PORT` — default `20128`
-- `WEB_DIST` — default `crates/web/dist`
+- `WEB_DIST` — default `web/dist` (Docker: `/app/web/dist`)
 - `ADMIN_PASSWORD` — Basic auth legacy untuk `/api/*`; kosong = auth mati (dev, bind localhost)
 - `JWT_SECRET` / `INITIAL_PASSWORD` — auth dashboard gaya 9router (cookie `auth_token`, bcrypt, default `123456`)
 - `LOCAL_API_KEY` — override auth; kosong = tabel `apiKeys` + `settings.requireApiKey`
@@ -67,7 +76,7 @@ Usage ditulis ke `DATA_DIR/usage.jsonl`.
 ```
 cargo test
 cargo check --all-targets
-cargo check -p ambis-web --target wasm32-unknown-unknown
+cd web && npm ci && npm run check && npm run test && npm run build
 ```
 
 `rust-toolchain.toml` pin `stable-x86_64-pc-windows-gnu` karena toolchain MSVC tanpa `link.exe`. Dockerfile meng-override ke GNU Linux.
