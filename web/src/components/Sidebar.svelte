@@ -4,9 +4,11 @@
   const titles = [
     'Endpoint & Key', 'Providers', 'Combo & Vision Adapter', 'Usage',
     'Quota Tracker', 'Token Saver', 'CLI Tools', 'Media Providers',
-    'Proxy Pools', 'Skills', 'Console Log', 'Translator', 'Settings', 'Playground',
+    'Proxy Pools', 'Skills', 'Console Log', 'Translator', 'Settings', 'Playground', 'Keamanan',
   ];
-  const icons = ['⌘', '◈', '⤳', '▤', '◷', '◇', '⌨', '▧', '⇄', '✦', '≡', '⇆', '⚙', '▣'];
+  const icons = ['⌘', '◈', '⤳', '▤', '◷', '◇', '⌨', '▧', '⇄', '✦', '≡', '⇆', '⚙', '▣', '⚿'];
+  // Display order (tab ids stay stable; Keamanan = 14 sits just before Settings).
+  const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 12, 13];
   const mediaNames = ['Embedding', 'Image', 'Video', 'TTS', 'STT', 'System One', 'Web Fetch & Search'];
 
   function select(index: number) {
@@ -31,7 +33,8 @@
 
   <nav class="nav">
     <div class="nav-label">GATEWAY</div>
-    {#each titles as title, i}
+    {#each order as i (i)}
+      {@const title = titles[i]}
       <button class="nav-item" class:active={$ui.activeTab === i} onclick={() => select(i)}>
         <span class="nav-icon">{icons[i]}</span>
         <span class="nav-text">{title}</span>

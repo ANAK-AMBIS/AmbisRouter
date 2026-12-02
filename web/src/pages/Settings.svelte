@@ -1,38 +1,41 @@
 <script lang="ts">
-  import { api } from '../lib/api';
-  import {
-    data,
-    session,
-    mutate,
-    saveSettings,
-    loadAll,
-    checkAuth,
-    logout,
-  } from '../lib/stores';
+  import { data, mutate, saveSettings, ui } from '../lib/stores';
   import { asString } from '../lib/utils';
 
-  let requireApiKey = $state(false);
+  const STRATEGIES = [
+    { value: 'fallback', label: 'Fallback — coba model berurutan' },
+    { value: 'round-robin', label: 'Round-robin — gilir antar model' },
+  ];
+
   let comboStrategy = $state('fallback');
   let comboStickyRoundRobinLimit = $state<number | undefined>(0);
+  let saved = $state({ comboStrategy: 'fallback', limit: 0 });
 
-  let currentPassword = $state('');
-  let newPassword = $state('');
   let notice = $state('');
   let error = $state('');
+  let busy = $state<'' | 'gateway' | 'import'>('');
 
   // Stored settings arrive after mount; mirror them into the form whenever they change.
   $effect(() => {
     const settings = $data.settings;
-    requireApiKey = Boolean(settings.requireApiKey ?? settings.require_api_key ?? false);
-    comboStrategy = asString(settings.comboStrategy ?? settings.combo_strategy ?? 'fallback');
+    comboStrategy = asString(settings.comboStrategy ?? settings.combo_strategy ?? 'fallback') || 'fallback';
     comboStickyRoundRobinLimit = Number(settings.comboStickyRoundRobinLimit ?? 0);
+    saved = { comboStrategy, limit: Number(comboStickyRoundRobinLimit ?? 0) };
   });
+
+  const strategies = $derived(
+    STRATEGIES.some((s) => s.value === comboStrategy)
+      ? STRATEGIES
+      : [...STRATEGIES, { value: comboStrategy, label: comboStrategy }],
+  );
+  const dirty = $derived(
+    comboStrategy !== saved.comboStrategy || Number(comboStickyRoundRobinLimit ?? 0) !== saved.limit,
+  );
 
   function reset() {
     notice = '';
     error = '';
   }
-
   function fail(cause: unknown) {
     error = cause instanceof Error ? cause.message : String(cause);
   }
@@ -40,112 +43,90 @@
   async function saveGateway(event: SubmitEvent) {
     event.preventDefault();
     reset();
+    busy = 'gateway';
     try {
       await saveSettings({
-        requireApiKey,
         comboStrategy,
         comboStickyRoundRobinLimit: Number(comboStickyRoundRobinLimit ?? 0),
       });
       notice = 'Pengaturan tersimpan.';
     } catch (cause) {
       fail(cause);
-    }
-  }
-
-  async function changePassword(event: SubmitEvent) {
-    event.preventDefault();
-    reset();
-    try {
-      await api.post('/auth/reset-password', { currentPassword, newPassword });
-      currentPassword = '';
-      newPassword = '';
-      await loadAll();
-      await checkAuth();
-      notice = 'Password admin berhasil diperbarui.';
-    } catch (cause) {
-      fail(cause);
-    }
-  }
-
-  async function doLogout() {
-    reset();
-    try {
-      await logout();
-      notice = 'Sesi admin sudah diakhiri.';
-    } catch (cause) {
-      fail(cause);
+    } finally {
+      busy = '';
     }
   }
 
   async function importData() {
     reset();
+    busy = 'import';
     try {
       await mutate('post', '/import/9router');
       notice = 'Impor dari 9router selesai.';
     } catch (cause) {
       fail(cause);
+    } finally {
+      busy = '';
     }
   }
 </script>
 
-<div class="page-head">
-  <div>
-    <h2 class="page-title">Settings</h2>
-    <p class="page-sub">Konfigurasi gateway, akses admin, dan migrasi.</p>
-  </div>
-</div>
-
-{#if notice}<p class="banner">{notice}</p>{/if}
-{#if error}<p class="banner">{error}</p>{/if}
-
-<div class="settings-grid">
-  <div class="card">
-    <div class="section-head"><h3 class="section-title">Gateway</h3></div>
-    <form class="form-grid" onsubmit={saveGateway}>
-      <label class="field field-wide checkbox-row">
-        <input type="checkbox" bind:checked={requireApiKey} />
-        <span>Wajibkan API key untuk /v1</span>
-      </label>
-      <label class="field field-wide">
-        <span>Combo strategy</span>
-        <input placeholder="fallback" bind:value={comboStrategy} />
-      </label>
-      <label class="field field-wide">
-        <span>Sticky round-robin limit</span>
-        <input type="number" bind:value={comboStickyRoundRobinLimit} />
-      </label>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">Simpan pengaturan</button>
-      </div>
-    </form>
-  </div>
-
-  <div class="card">
-    <div class="section-head">
-      <h3 class="section-title">Login admin</h3>
-      <span class="badge badge-count">
-        {$session.hasPassword ? 'password aktif' : 'belum ada password'}
-      </span>
+<div class="settings-page">
+  <div class="page-head">
+    <div>
+      <h2 class="page-title">Settings</h2>
+      <p class="page-sub">
+        Perilaku routing dan migrasi. Password dan API key ada di
+        <button class="link-btn" type="button" onclick={() => ui.update((u) => ({ ...u, activeTab: 14 }))}>Keamanan</button>.
+      </p>
     </div>
-    <form class="form-grid" onsubmit={changePassword}>
-      <label class="field field-wide">
-        <span>Password saat ini</span>
-        <input type="password" bind:value={currentPassword} autocomplete="current-password" />
-      </label>
-      <label class="field field-wide">
-        <span>Password baru</span>
-        <input type="password" bind:value={newPassword} autocomplete="new-password" />
-      </label>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">Ubah password</button>
-        <button class="btn btn-ghost" type="button" onclick={doLogout}>Logout</button>
-      </div>
-    </form>
   </div>
 
-  <div class="card">
-    <div class="section-head"><h3 class="section-title">Migrasi</h3></div>
-    <p class="hint">Impor koneksi, combo, dan key dari instalasi 9router lokal.</p>
-    <button class="btn btn-ghost" onclick={importData}>Import dari 9router</button>
+  {#if notice}<p class="settings-notice">{notice}</p>{/if}
+  {#if error}<p class="banner">{error}</p>{/if}
+
+  <form class="settings-section" onsubmit={saveGateway}>
+    <h3 class="settings-title">Routing combo</h3>
+
+    <div class="settings-row">
+      <div class="settings-label">
+        <strong>Strategi combo</strong>
+        <span>Cara memilih model di dalam sebuah combo.</span>
+      </div>
+      <select class="settings-control" bind:value={comboStrategy}>
+        {#each strategies as s (s.value)}
+          <option value={s.value}>{s.label}</option>
+        {/each}
+      </select>
+    </div>
+
+    {#if comboStrategy === 'round-robin'}
+      <div class="settings-row">
+        <div class="settings-label">
+          <strong>Sticky limit</strong>
+          <span>Jumlah request berturut-turut ke model yang sama sebelum digilir. 0 = selalu gilir.</span>
+        </div>
+        <input class="settings-control settings-number" type="number" min="0" bind:value={comboStickyRoundRobinLimit} />
+      </div>
+    {/if}
+
+    <div class="settings-footer">
+      <button class="btn btn-primary" type="submit" disabled={!dirty || busy === 'gateway'}>
+        {busy === 'gateway' ? 'Menyimpan…' : 'Simpan'}
+      </button>
+    </div>
+  </form>
+
+  <div class="settings-section">
+    <h3 class="settings-title">Migrasi</h3>
+    <div class="settings-row">
+      <div class="settings-label">
+        <strong>Import dari 9router</strong>
+        <span>Salin koneksi, combo, dan key dari instalasi 9router lokal.</span>
+      </div>
+      <button class="btn btn-ghost" type="button" onclick={importData} disabled={busy === 'import'}>
+        {busy === 'import' ? 'Mengimpor…' : 'Import'}
+      </button>
+    </div>
   </div>
 </div>

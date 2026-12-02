@@ -4,7 +4,7 @@
   const titles = [
     'Endpoint & Key', 'Providers', 'Combo & Vision Adapter', 'Usage',
     'Quota Tracker', 'Token Saver', 'CLI Tools', 'Media Providers',
-    'Proxy Pools', 'Skills', 'Console Log', 'Translator', 'Settings', 'Playground',
+    'Proxy Pools', 'Skills', 'Console Log', 'Translator', 'Settings', 'Playground', 'Keamanan',
   ];
   const mediaNames = ['Embedding', 'Image', 'Video', 'TTS', 'STT', 'System One', 'Web Fetch & Search'];
 

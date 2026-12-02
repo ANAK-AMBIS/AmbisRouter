@@ -10,22 +10,24 @@
   import Usage from './pages/Usage.svelte';
   import Playground from './pages/Playground.svelte';
   import Settings from './pages/Settings.svelte';
+  import Security from './pages/Security.svelte';
   import { checkAuth, data, loadAll, login, session, ui } from './lib/stores';
 
-  const placeholders = [
-    'Pantau kuota provider dan batas harian.',
-    'Hemat token lewat kompresi riwayat chat.',
-    'Status dan pengaturan CLI tools lokal.',
-    'Konfigurasi proxy pool untuk routing.',
-    'Daftar skill yang tersedia.',
-    'Log konsol gateway real-time.',
-    'Pengaturan penerjemah permintaan.',
-  ];
+  // Placeholder pages keyed by tab index (tab 7 = Media Providers is handled separately).
+  const placeholders: Record<number, { title: string; text: string }> = {
+    4: { title: 'Quota Tracker', text: 'Pantau kuota provider dan batas harian.' },
+    5: { title: 'Token Saver', text: 'Hemat token lewat kompresi riwayat chat.' },
+    6: { title: 'CLI Tools', text: 'Status dan pengaturan CLI tools lokal.' },
+    8: { title: 'Proxy Pools', text: 'Konfigurasi proxy pool untuk routing.' },
+    9: { title: 'Skills', text: 'Daftar skill yang tersedia.' },
+    10: { title: 'Console Log', text: 'Log konsol gateway real-time.' },
+    11: { title: 'Translator', text: 'Pengaturan penerjemah permintaan.' },
+  };
   const mediaNames = ['Embedding', 'Image', 'Video', 'TTS', 'STT', 'System One', 'Web Fetch & Search'];
   const slugs = [
     'endpoint-key', 'providers', 'combos', 'usage', 'quota-tracker', 'token-saver',
     'cli-tools', 'media-providers', 'proxy-pools', 'skills', 'console-log',
-    'translator', 'settings', 'playground',
+    'translator', 'settings', 'playground', 'keamanan',
   ];
 
   function hashFor(tab: number, child: number): string {
@@ -131,6 +133,8 @@
             <Usage />
           {:else if $ui.activeTab === 12}
             <Settings />
+          {:else if $ui.activeTab === 14}
+            <Security />
           {:else if $ui.activeTab === 13}
             <Playground />
           {:else if $ui.activeTab === 7}
@@ -140,11 +144,8 @@
             />
           {:else}
             <EmptyPage
-              title={[
-                'Quota Tracker', 'Token Saver', 'CLI Tools', 'Proxy Pools',
-                'Skills', 'Console Log', 'Translator',
-              ][$ui.activeTab - 4] ?? 'Halaman'}
-              text={placeholders[$ui.activeTab - 4] ?? 'Belum tersedia.'}
+              title={placeholders[$ui.activeTab]?.title ?? 'Halaman'}
+              text={placeholders[$ui.activeTab]?.text ?? 'Belum tersedia.'}
             />
           {/if}
         </div>

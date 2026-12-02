@@ -10,7 +10,7 @@
     id: string; label: string; r: number; orbit: number; phase: number; speed: number; moons: Moon[];
   };
 
-  let { events }: { events: any[] } = $props();
+  let { events, selected = $bindable(null) }: { events: any[]; selected?: string | null } = $props();
 
   const MAX_PROVIDERS = 12;
   const MAX_MODELS = 6;
@@ -19,7 +19,6 @@
   const MOON_R: [number, number] = [2.5, 7];
   const GAP = 18;
 
-  let selected = $state<string | null>(null);
   let hovered = $state<string | null>(null);
   let playing = $state(true);
   let reduced = $state(false);
@@ -34,7 +33,6 @@
   };
   const str = (v: unknown): string => (v == null ? '' : String(v));
   const blank = (): Agg => ({ requests: 0, errors: 0, latency: 0, tokens: 0 });
-  const fmt = (n: number): string => n.toLocaleString('id-ID');
 
   function add(agg: Agg, event: any): void {
     agg.requests += 1;
@@ -169,16 +167,6 @@
   }
 
   // ---------- Selection ----------
-  const detail = $derived.by(() => {
-    if (!selected) return undefined;
-    if (selected === 'sun') return { label: 'AmbisRouter', kind: 'platform', ...system.sun };
-    for (const p of system.planets) {
-      if (p.id === selected) return { ...p, kind: 'provider' };
-      const m = p.moons.find((x) => x.id === selected);
-      if (m) return { ...m, kind: `model · ${p.label}` };
-    }
-    return undefined;
-  });
   const focusPlanet = $derived(
     selected?.startsWith('m:')
       ? system.planets.find((p) => p.moons.some((m) => m.id === selected))?.id
@@ -223,17 +211,17 @@
 
 <div class="card graph-card">
   <div class="graph-head">
-    <div>
-      <h3 class="section-title">Tata surya traffic</h3>
-      <p class="section-sub">Matahari = AmbisRouter · planet = provider · satelit = model</p>
-    </div>
+    <h3 class="section-title">Traffic</h3>
     <div class="graph-tools">
-      <button class="graph-btn graph-btn-wide" type="button" disabled={reduced} onclick={() => (playing = !playing)}>
-        {playing && !reduced ? 'Pause' : 'Play'}
-      </button>
-      <button class="graph-btn" type="button" title="Perbesar" aria-label="Perbesar" onclick={() => (zoom = Math.min(3, zoom * 1.2))}>+</button>
-      <button class="graph-btn" type="button" title="Perkecil" aria-label="Perkecil" onclick={() => (zoom = Math.max(0.4, zoom / 1.2))}>−</button>
-      <button class="graph-btn graph-btn-wide" type="button" onclick={reset}>Reset</button>
+      <button
+        class="graph-btn"
+        type="button"
+        disabled={reduced}
+        title={playing && !reduced ? 'Jeda orbit' : 'Putar orbit'}
+        aria-label={playing && !reduced ? 'Jeda orbit' : 'Putar orbit'}
+        onclick={() => (playing = !playing)}
+      >{playing && !reduced ? '❚❚' : '▶'}</button>
+      <button class="graph-btn" type="button" title="Reset tampilan" aria-label="Reset tampilan" onclick={reset}>↺</button>
     </div>
   </div>
 
@@ -351,29 +339,8 @@
     {/if}
   </div>
 
-  <div class="graph-legend">
-    <span><i class="graph-dot orbit-dot-sun"></i>Matahari = AmbisRouter</span>
-    <span>Ukuran = jumlah token</span>
-    <span>Makin dekat = makin sering di-request</span>
-    <span>Makin lambat berputar = latency tinggi</span>
-    <span><i class="graph-dot orbit-dot-error"></i>Aura merah = ada error</span>
-    <span>Klik untuk detail · drag = pan · scroll = zoom</span>
-  </div>
+  <p class="graph-legend" title="Planet = provider, satelit = model. Makin lambat berputar = latency tinggi. Drag = geser, scroll = zoom.">
+    ukuran = token · dekat = sering · merah = error · klik untuk filter
+  </p>
 
-  <div class="graph-detail">
-    {#if detail}
-      <div class="graph-detail-head">
-        <strong>{detail.label}</strong>
-        <span class="badge badge-count">{detail.kind}</span>
-      </div>
-      <div class="graph-detail-grid">
-        <div class="graph-detail-item"><span>Request</span><b>{fmt(detail.requests)}</b></div>
-        <div class="graph-detail-item"><span>Error</span><b>{fmt(detail.errors)}</b></div>
-        <div class="graph-detail-item"><span>Avg latency</span><b>{detail.latency.toFixed(0)} ms</b></div>
-        <div class="graph-detail-item"><span>Token</span><b>{fmt(detail.tokens)}</b></div>
-      </div>
-    {:else}
-      <div class="graph-detail-empty">Klik matahari, planet, atau satelit untuk melihat statistiknya.</div>
-    {/if}
-  </div>
 </div>
