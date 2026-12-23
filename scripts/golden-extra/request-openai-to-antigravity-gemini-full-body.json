@@ -1,0 +1,42 @@
+{
+  "id": "request-openai-to-antigravity-gemini-full-body",
+  "kind": "request",
+  "generatedBy": "manual, disalin pola scripts/golden.mjs (body antigravityBody tidak bisa dipakai; referensi minta body OpenAI)",
+  "source": {
+    "referenceVersion": "0.5.112"
+  },
+  "input": {
+    "from": "openai",
+    "to": "antigravity",
+    "model": "gemini-3-pro",
+    "provider": "antigravity",
+    "stream": true,
+    "credentials": {
+      "projectId": "project-1",
+      "connectionId": "conn-1",
+      "email": "dev@example.com",
+      "_clientSessionId": "985d7364-0a8e-4eda-bb62-7bd0ddba16d41796195321224"
+    },
+    "body": {
+      "messages": [
+        { "role": "system", "content": "You are helpful." },
+        { "role": "user", "content": "Call add with 7 and 35." }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "add",
+            "description": "Add two numbers",
+            "parameters": {
+              "type": "object",
+              "properties": { "a": { "type": "number" }, "b": { "type": "number" } },
+              "required": ["a", "b"]
+            }
+          }
+        }
+      ],
+      "reasoning_effort": "high"
+    }
+  }
+}

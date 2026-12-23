@@ -1,0 +1,16 @@
+{
+  "name": "ambis-router-scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Generator registry dan golden fixture dari referensi 9router lokal.",
+  "scripts": {
+    "gen:registry": "node gen-registry.mjs",
+    "gen:golden": "node --import ./lib/register-aliases.mjs golden.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "undici": "^8.14.0",
+    "uuid": "^11.1.1"
+  }
+}

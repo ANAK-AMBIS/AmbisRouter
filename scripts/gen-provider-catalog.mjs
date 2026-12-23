@@ -9,6 +9,51 @@ const dir = path.join(root, "open-sse/providers/registry");
 const rustFile = path.resolve("crates/shared/src/providers.rs");
 const tsFile = path.resolve("web/src/lib/catalog.generated.ts");
 
+// Provider yang tidak ada di registry 9router tapi ditambahkan manual di sini.
+// Dicocokkan lewat `id`; entri registry dengan id yang sama selalu menang.
+const CUSTOM_PRESETS = [
+  {
+    id: "workbuddy",
+    name: "WorkBuddy",
+    alias: "wbai",
+    category: "oauth",
+    authType: "apikey",
+    authModes: ["oauth", "apikey"],
+    // Sama seperti codebuddy-intl, hanya domain gateway-nya beda.
+    baseUrl: "https://www.workbuddy.ai/v2/chat/completions",
+    serviceKinds: [],
+    hidden: false,
+    hasFree: false,
+    priority: 90,
+    models: [
+      { id: "glm-5.2", name: "GLM-5.2", kind: "" },
+      { id: "glm-5.1", name: "GLM-5.1", kind: "" },
+      { id: "glm-5.0", name: "GLM-5.0", kind: "" },
+      { id: "glm-5.0-turbo", name: "GLM-5.0-Turbo", kind: "" },
+      { id: "glm-5v-turbo", name: "GLM-5v-Turbo", kind: "" },
+      { id: "glm-4.7", name: "GLM-4.7", kind: "" },
+      { id: "minimax-m3", name: "MiniMax-M3", kind: "" },
+      { id: "minimax-m2.7", name: "MiniMax-M2.7", kind: "" },
+      { id: "kimi-k2.7", name: "Kimi-K2.7-Code", kind: "" },
+      { id: "kimi-k2.6", name: "Kimi-K2.6", kind: "" },
+      { id: "kimi-k2.5", name: "Kimi-K2.5", kind: "" },
+      { id: "hy3-preview", name: "Hy3 Preview", kind: "" },
+      { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", kind: "" },
+      { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", kind: "" },
+      { id: "deepseek-v3-2-volc", name: "DeepSeek-V3.2", kind: "" },
+    ],
+  },
+];
+
+function mergeCustom(entries) {
+  const seen = new Set(entries.map((e) => e.id));
+  for (const preset of CUSTOM_PRESETS) {
+    if (seen.has(preset.id)) continue;
+    entries.push({ ...preset, authModes: [...preset.authModes], serviceKinds: [...preset.serviceKinds], models: preset.models.map((m) => ({ ...m })) });
+  }
+  return entries;
+}
+
 const one = (re, text) => text.match(re)?.[1] ?? "";
 const quoted = (raw) => [...raw.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
 const list = (re, text) => quoted(one(re, text));
@@ -169,12 +214,16 @@ if (!entries.length) {
   entries = fromRust();
   source = "generated rust catalog";
 }
+mergeCustom(entries);
 if (!entries.length) throw new Error("no provider presets found in registry or rust catalog");
 
 const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 const arr = (xs) => `&[${xs.map((x) => `"${esc(x)}"`).join(", ")}]`;
 
-const body = entries.map((e) => `    ProviderPreset {
+const body = entries.map((e) => `${e.id === "workbuddy" ? `    // Hand-added, bukan dari 9router registry: backend sama dengan codebuddy-intl,
+    // hanya domain gateway-nya beda (workbuddy.ai). Dipertahankan saat regenerate
+    // lewat CUSTOM_PRESETS di scripts/gen-provider-catalog.mjs.
+` : ""}    ProviderPreset {
         id: "${esc(e.id)}",
         name: "${esc(e.name)}",
         alias: "${esc(e.alias)}",
