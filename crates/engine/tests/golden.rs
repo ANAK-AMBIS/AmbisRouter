@@ -135,8 +135,8 @@ fn normalize_volatile(value: &mut Value) {
                 normalize_volatile(item);
             }
         }
-        Value::String(text) => {
-            if text.contains("Current time is ") {
+        Value::String(text)
+            if text.contains("Current time is ") => {
                 let start = text.find("Current time is ").unwrap();
                 let rest = &text[start + "Current time is ".len()..];
                 // Generator: replace(/Current time is [^"\\]+/g, ...) — berhenti
@@ -144,7 +144,6 @@ fn normalize_volatile(value: &mut Value) {
                 let end = rest.find(['"', '\\']).map(|i| start + "Current time is ".len() + i).unwrap_or(text.len());
                 *text = format!("{}<TS>{}", &text[..start], &text[end..]);
             }
-        }
         _ => {}
     }
 }

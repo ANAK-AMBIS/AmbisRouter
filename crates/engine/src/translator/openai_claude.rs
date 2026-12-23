@@ -3169,7 +3169,7 @@ pub fn claude_to_openai_response(state: &mut StreamState, chunk: &Value) -> Opti
     let created = 0i64; // ponytail: created=epoch; id/created dinamis diisi executor.
     let mut results: Vec<Value> = Vec::new();
 
-    loop {
+    'dispatch: {
         match event {
             "message_start" => {
                 let message = chunk.get("message");
@@ -3200,10 +3200,10 @@ pub fn claude_to_openai_response(state: &mut StreamState, chunk: &Value) -> Opti
             "content_block_start" => {
                 let block = chunk.get("content_block");
                 let index = chunk.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                let Some(block) = block else { break };
+                let Some(block) = block else { break 'dispatch };
                 if str_field(block, "type") == Some("server_tool_use") {
                     state.server_tool_block_index = Some(index);
-                    break;
+                    break 'dispatch;
                 }
                 if str_field(block, "type") == Some("text") {
                     state.text_block_started = true;
@@ -3233,10 +3233,10 @@ pub fn claude_to_openai_response(state: &mut StreamState, chunk: &Value) -> Opti
             "content_block_delta" => {
                 let index = chunk.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 if state.server_tool_block_index == Some(index) {
-                    break;
+                    break 'dispatch;
                 }
                 let delta = chunk.get("delta");
-                let Some(delta) = delta else { break };
+                let Some(delta) = delta else { break 'dispatch };
                 match str_field(delta, "type") {
                     Some("text_delta") => {
                         if let Some(text) = str_field(delta, "text") {
@@ -3288,7 +3288,7 @@ pub fn claude_to_openai_response(state: &mut StreamState, chunk: &Value) -> Opti
                 let index = chunk.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 if state.server_tool_block_index == Some(index) {
                     state.server_tool_block_index = None;
-                    break;
+                    break 'dispatch;
                 }
                 state.text_block_started = false;
                 state.thinking_block_started = false;
@@ -3370,7 +3370,6 @@ pub fn claude_to_openai_response(state: &mut StreamState, chunk: &Value) -> Opti
 
             _ => {}
         }
-        break;
     }
 
     if results.is_empty() {

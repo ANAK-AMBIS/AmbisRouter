@@ -161,7 +161,8 @@ fn missing_file_gives_default_snapshot() {
     assert!(snap.combos.is_empty());
     assert!(snap.aliases.is_empty());
     assert_eq!(snap.pricing, Value::Null);
-    assert!(!snap.settings.require_api_key);
+    // Pengaturan yang tidak ada berarti tertutup.
+    assert!(snap.settings.require_api_key);
     assert!(snap.settings.combo_strategy.is_empty());
     assert_eq!(snap.settings.combo_sticky_round_robin_limit, 0);
     assert!(!path.exists());

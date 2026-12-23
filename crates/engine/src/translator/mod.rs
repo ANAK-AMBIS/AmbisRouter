@@ -18,7 +18,7 @@ mod gemini_cli;
 pub mod kiro;
 mod kiro_conversation;
 mod kiro_constants;
-mod kiro_session;
+pub mod kiro_session;
 mod ollama;
 // pub: test emas `tests/golden_translator_gemini.rs` memakai frame-helper langsung.
 pub mod openai_gemini;
@@ -85,6 +85,8 @@ pub struct StreamState {
     pub thinking_block_started: bool,
     /// `state.finishReasonSent` — chunk finish sudah dikirim (guard `message_stop`).
     pub finish_reason_sent: bool,
+    /// State tambahan kiro→claude (blok thinking/tool), dibuat saat frame pertama.
+    pub kiro_claude: Option<Box<kiro::KiroClaudeState>>,
 }
 
 /// Translator untuk satu pasangan format.

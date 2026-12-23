@@ -39,6 +39,27 @@ pub struct ProviderConfig {
     pub messages_url: Option<String>,
 }
 
+/// Intern id provider non-khusus: tiap id unik dialokasikan sekali (bukan per request).
+fn intern_provider_id(id: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static IDS: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = IDS
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = set.get(id) {
+        return existing;
+    }
+    // Batas atas agar input penyerang tidak menumbuhkan set tanpa batas.
+    if set.len() >= 1024 {
+        return "custom";
+    }
+    let leaked: &'static str = Box::leak(id.to_owned().into_boxed_str());
+    set.insert(leaked);
+    leaked
+}
+
 impl ProviderConfig {
     /// Config bawaan per provider, disalin dari registry referensi.
     pub fn for_provider(provider_id: &str) -> ProviderConfig {
@@ -142,7 +163,7 @@ impl ProviderConfig {
                 messages_url: None,
             },
             other => ProviderConfig {
-                provider_id: Box::leak(other.to_string().into_boxed_str()),
+                provider_id: intern_provider_id(other),
                 base_urls: Vec::new(),
                 headers: Vec::new(),
                 responses_url: None,

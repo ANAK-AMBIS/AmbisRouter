@@ -286,6 +286,11 @@ pub fn sign_bedrock_request(
             "application/vnd.amazon.eventstream".to_string(),
         ));
     }
+    if !signed.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Authorization")) {
+        signed
+            .headers
+            .push(("Authorization".to_string(), signed.authorization.clone()));
+    }
     Ok(SignedBedrockRequest {
         url,
         headers: signed.headers,

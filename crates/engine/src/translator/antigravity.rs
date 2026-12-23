@@ -524,8 +524,11 @@ impl Pair for AntigravityToOpenai {
             tool_name_map: Default::default(),
         }
     }
-    // ponytail: frame streaming antigravity→openai belum diport; butuh akumulasi
-    // thoughtSignature per part dan mapping finish_reason. Port di Fase 4.
+    fn frame(&self, state: &mut super::StreamState, frame: &Value) -> Option<Vec<Value>> {
+        // Antigravity membungkus respons Gemini dalam `{ "response": {...} }`.
+        let inner = frame.get("response").unwrap_or(frame);
+        super::openai_gemini::gemini_to_openai_response(state, inner)
+    }
 }
 
 /// Pair openai → antigravity.

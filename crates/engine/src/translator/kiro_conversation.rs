@@ -78,7 +78,14 @@ fn unique_name(raw_name: Option<&Value>, index: usize, used: &mut HashSet<String
     let base = trim_code_points(&base_src, KIRO_TOOL_NAME_MAX_LENGTH);
     let mut candidate = base.clone();
     let mut suffix = 2;
+    let mut jumped = false;
     while used.contains(&candidate) {
+        if suffix == 3 && !jumped {
+            // Lompat ke suffix di atas jumlah nama terpakai supaya duplikat massal
+            // tidak memicu probing kuadratik dari _2 setiap kali.
+            suffix = used.len() + 1;
+            jumped = true;
+        }
         let tail = format!("_{suffix}");
         suffix += 1;
         let keep = KIRO_TOOL_NAME_MAX_LENGTH.saturating_sub(tail.len());
@@ -438,7 +445,14 @@ fn reserve_tool_id(
     let base = trim_code_points(&base_src, KIRO_TOOL_ID_MAX_LENGTH);
     let mut candidate = base.clone();
     let mut suffix = 2;
+    let mut jumped = false;
     while used.contains(&candidate) {
+        if suffix == 3 && !jumped {
+            // Lompat ke suffix di atas jumlah nama terpakai supaya duplikat massal
+            // tidak memicu probing kuadratik dari _2 setiap kali.
+            suffix = used.len() + 1;
+            jumped = true;
+        }
         let tail = format!("_{suffix}");
         suffix += 1;
         let keep = KIRO_TOOL_ID_MAX_LENGTH.saturating_sub(tail.len());

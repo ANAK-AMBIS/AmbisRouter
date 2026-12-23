@@ -21,6 +21,8 @@ fn event(n: u64) -> UsageEvent {
         latency_ms: 12 + n,
         prompt_tokens: 100 + n,
         completion_tokens: 20 + n,
+        cached_tokens: 5 + n,
+        saved_tokens: 0,
     }
 }
 

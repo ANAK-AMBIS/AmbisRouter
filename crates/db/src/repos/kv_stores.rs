@@ -601,7 +601,7 @@ mod tests {
         update_pricing(&mut connection, &user).expect("update lagi");
         // Referensi: resetPricing(null) hanya membaca ulang, tidak menghapus apa pun.
         let untouched = reset_pricing(&mut connection, None, None).expect("reset tanpa provider");
-        assert_eq!(untouched.get("oc").unwrap().get("m1").is_some(), true);
+        assert!(untouched.get("oc").unwrap().get("m1").is_some());
         reset_all_pricing(&mut connection).expect("reset semua");
         assert!(get_user_pricing(&connection).unwrap().is_empty());
     }

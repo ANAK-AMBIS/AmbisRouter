@@ -14,13 +14,19 @@ pub enum Format {
     OpenAiResponses,
     Claude,
     Gemini,
+    GeminiCli,
     Antigravity,
+    Vertex,
+    Kiro,
+    Commandcode,
+    Ollama,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
-    #[serde(default, alias = "requireApiKey")]
+    /// Default `true`: instalasi baru tidak membuka `/v1` tanpa API key.
+    #[serde(default = "default_require_api_key", alias = "requireApiKey")]
     pub require_api_key: bool,
     #[serde(default, alias = "comboStrategy")]
     pub combo_strategy: String,
@@ -30,6 +36,21 @@ pub struct Settings {
     #[serde(default, flatten)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub extra: Value,
+}
+
+fn default_require_api_key() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            require_api_key: default_require_api_key(),
+            combo_strategy: String::new(),
+            combo_sticky_round_robin_limit: 0,
+            extra: Value::default(),
+        }
+    }
 }
 
 impl Settings {
@@ -171,10 +192,16 @@ pub struct Snapshot {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Credentials {
     pub api_key: Option<String>,
     pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub copilot_token: Option<String>,
+    pub project_id: Option<String>,
+    /// `providerSpecificData` mentah (Bedrock/Vertex/Azure/Codex ...).
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+    pub provider_specific: Value,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -213,6 +240,15 @@ pub struct UsageEvent {
     pub prompt_tokens: u64,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub completion_tokens: u64,
+    /// Bagian dari `prompt_tokens` yang dilayani dari cache provider (prompt caching).
+    /// 0 bila provider tidak melapor. `default` agar JSONL lama tetap terbaca.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub cached_tokens: u64,
+    /// Taksiran token input yang dihemat Token Saver untuk request ini (0 bila mati).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub saved_tokens: u64,
 }
 
 #[cfg(all(test, feature = "ts"))]

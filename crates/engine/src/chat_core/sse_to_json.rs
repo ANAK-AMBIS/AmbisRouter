@@ -33,26 +33,14 @@ fn merge_openai_chunk(acc: &mut Value, chunk: &Value) {
         target_choice["message"]["role"] = json!(role);
     }
     if let Some(content) = delta.get("content").and_then(Value::as_str) {
-        let existing = target_choice["message"]["content"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        target_choice["message"]["content"] = json!(existing + content);
+        append_str(&mut target_choice["message"]["content"], content);
     }
     if let Some(reasoning) = delta.get("reasoning_content").and_then(Value::as_str) {
-        let existing = target_choice["message"]["reasoning_content"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        target_choice["message"]["reasoning_content"] = json!(existing + reasoning);
+        append_str(&mut target_choice["message"]["reasoning_content"], reasoning);
     }
     if let Some(reasoning) = delta.get("reasoning").and_then(Value::as_str) {
         if target_choice["message"].get("reasoning_content").is_none() {
-            let existing = target_choice["message"]["reasoning"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            target_choice["message"]["reasoning"] = json!(existing + reasoning);
+            append_str(&mut target_choice["message"]["reasoning"], reasoning);
         }
     }
     if let Some(tool_calls) = delta.get("tool_calls").and_then(Value::as_array) {
@@ -62,8 +50,13 @@ fn merge_openai_chunk(acc: &mut Value, chunk: &Value) {
         let acc_tc = target_choice["message"]["tool_calls"].as_array_mut().unwrap();
         for tc in tool_calls {
             let index = tc.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if index > 1024 {
+                continue;
+            }
             if index >= acc_tc.len() {
-                acc_tc.push(json!({ "id": "", "type": "function", "function": { "name": "", "arguments": "" } }));
+                acc_tc.resize_with(index + 1, || {
+                    json!({ "id": "", "type": "function", "function": { "name": "", "arguments": "" } })
+                });
             }
             let entry = &mut acc_tc[index];
             if let Some(id) = tc.get("id").and_then(Value::as_str) {
@@ -176,5 +169,12 @@ mod tests {
         let body = parse_sse_to_openai_response(sse);
         assert_eq!(body["choices"][0]["message"]["content"], json!("hi there"));
         assert_eq!(body["choices"][0]["finish_reason"], json!("stop"));
+    }
+}
+/// Tambahkan teks ke `Value::String` di tempat (O(1) amortized), alih-alih menyalin ulang.
+fn append_str(slot: &mut Value, text: &str) {
+    match slot {
+        Value::String(existing) => existing.push_str(text),
+        other => *other = Value::String(text.to_owned()),
     }
 }

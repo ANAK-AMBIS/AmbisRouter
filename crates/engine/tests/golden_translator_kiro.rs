@@ -452,9 +452,8 @@ fn claude_to_kiro_system_and_tool_result() {
     assert_eq!(results[0]["content"][0]["text"], json!("sunny"));
 
     // currentMessage = user terakhir.
-    assert_eq!(
-        state["currentMessage"]["userInputMessage"]["content"].as_str().unwrap().contains("thanks"),
-        true
+    assert!(
+        state["currentMessage"]["userInputMessage"]["content"].as_str().unwrap().contains("thanks")
     );
 }
 

@@ -475,6 +475,7 @@ pub(crate) fn credentials(conn: &Connection) -> Credentials {
     Credentials {
         api_key: conn.string("apiKey").or_else(|| conn.string("api_key")),
         access_token: conn.string("accessToken"),
+        ..Default::default()
     }
 }
 
@@ -496,6 +497,8 @@ fn usage_event(
         latency_ms,
         prompt_tokens: 0,
         completion_tokens: 0,
+        cached_tokens: 0,
+        saved_tokens: 0,
     }
 }
 
@@ -512,6 +515,8 @@ fn usage_event_without_conn(model: &str, status: StatusCode, latency_ms: u64) ->
         latency_ms,
         prompt_tokens: 0,
         completion_tokens: 0,
+        cached_tokens: 0,
+        saved_tokens: 0,
     }
 }
 

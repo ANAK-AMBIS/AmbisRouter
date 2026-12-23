@@ -311,19 +311,19 @@ pub fn get_usage_history(
     let mut conds: Vec<&str> = Vec::new();
     let mut params: Vec<Value> = Vec::new();
     if let Some(provider) = provider.filter(|value| !value.is_empty()) {
-        conds.push("provider = ?1");
+        conds.push("provider = ?");
         params.push(Value::from(provider));
     }
     if let Some(model) = model.filter(|value| !value.is_empty()) {
-        conds.push("model = ?2");
+        conds.push("model = ?");
         params.push(Value::from(model));
     }
     if let Some(start) = start_date.filter(|value| !value.is_empty()) {
-        conds.push("timestamp >= ?3");
+        conds.push("timestamp >= ?");
         params.push(Value::from(start));
     }
     if let Some(end) = end_date.filter(|value| !value.is_empty()) {
-        conds.push("timestamp <= ?4");
+        conds.push("timestamp <= ?");
         params.push(Value::from(end));
     }
     let where_clause = if conds.is_empty() {
@@ -381,7 +381,7 @@ fn account_name(connection_map: &Value, connection_id: &str) -> String {
         .get(connection_id)
         .and_then(Value::as_str)
         .map(str::to_string)
-        .unwrap_or_else(|| format!("Account {}...", &connection_id[..connection_id.len().min(8)]))
+        .unwrap_or_else(|| format!("Account {}...", connection_id.chars().take(8).collect::<String>()))
 }
 
 fn dedup_recent(rows: &[Value], include_cached: bool) -> Vec<Value> {

@@ -127,7 +127,9 @@ async fn forwards_sse_and_requires_local_key() {
         .json()
         .await
         .unwrap();
-    assert_eq!(models["data"][0]["id"], "openai/gpt-4o-mini");
+    // Katalog bawaan provider ikut tampil, jadi model koneksi tidak selalu di urutan pertama.
+    let ids = models["data"].as_array().unwrap();
+    assert!(ids.iter().any(|m| m["id"] == "openai/gpt-4o-mini"));
 }
 
 async fn upstream_models() -> impl IntoResponse {
@@ -151,6 +153,7 @@ fn openrouter_components() -> Components {
             is_active: true,
             data: Value::Object(data),
         }],
+        settings: Settings { require_api_key: false, ..Default::default() },
         ..Default::default()
     };
     let path = std::env::temp_dir().join(format!(

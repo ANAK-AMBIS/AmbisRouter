@@ -366,14 +366,28 @@ impl ExecutorSpec for ExecutorBase {
         sleeper: &dyn Sleep,
         compute_retry_delay: Option<&dyn Fn(&FetchResponse, usize, u64) -> Option<Option<u64>>>,
     ) -> Result<ExecuteOk, ExecuteError> {
-        let fallback_count = self.get_fallback_count();
+        execute_with(self, &self.config.retry, request, fetch, sleeper, compute_retry_delay)
+    }
+}
+
+/// Loop eksekusi generik: memakai `build_url`/`transform_request`/`build_headers`
+/// milik `spec` (dispatch dinamis), sehingga override executor turunan ikut terpakai.
+pub fn execute_with<E: ExecutorSpec + ?Sized>(
+    spec: &E,
+    retry_override: &Option<Value>,
+    request: &ExecuteRequest,
+    fetch: &dyn HttpFetch,
+    sleeper: &dyn Sleep,
+    compute_retry_delay: Option<&dyn Fn(&FetchResponse, usize, u64) -> Option<Option<u64>>>,
+) -> Result<ExecuteOk, ExecuteError> {
+        let fallback_count = spec.get_fallback_count();
         let mut last_error: Option<String> = None;
         let mut last_status: u16 = 0;
         let mut retry_attempts_by_url: HashMap<usize, usize> = HashMap::new();
 
         // Merge default retry config with provider-specific config.
         let mut retry_config: Vec<(u16, usize, u64)> = DEFAULT_RETRY_CONFIG.to_vec();
-        if let Some(Value::Object(map)) = &self.config.retry {
+        if let Some(Value::Object(map)) = retry_override {
             for (key, entry) in map {
                 if let Ok(status) = key.parse::<u16>() {
                     if let Some(slot) = retry_config.iter_mut().find(|(s, _, _)| *s == status) {
@@ -386,17 +400,17 @@ impl ExecutorSpec for ExecutorBase {
 
         let mut url_index = 0usize;
         while url_index < fallback_count {
-            let url = match self.build_url(request.model, request.stream, url_index, &request.credentials) {
+            let url = match spec.build_url(request.model, request.stream, url_index, &request.credentials) {
                 Ok(u) => u,
                 Err(_) => {
-                    last_error = Some(format!("{}/build_url failed", self.provider));
+                    last_error = Some(format!("{}/build_url failed", spec.provider()));
                     break;
                 }
             };
             let transformed =
-                self.transform_request(request.model, &request.body, request.stream, &request.credentials);
+                spec.transform_request(request.model, &request.body, request.stream, &request.credentials);
             let headers =
-                self.build_headers(&request.credentials, request.stream, &url, request.model, &transformed);
+                spec.build_headers(&request.credentials, request.stream, &url, request.model, &transformed);
             retry_attempts_by_url.entry(url_index).or_insert(0);
 
             let fetch_request = FetchRequest {
@@ -419,7 +433,7 @@ impl ExecutorSpec for ExecutorBase {
                     ) {
                         continue;
                     }
-                    if self.should_retry(response.status, url_index) {
+                    if spec.should_retry(response.status, url_index) {
                         last_status = response.status;
                         url_index += 1;
                         continue;
@@ -457,7 +471,6 @@ impl ExecutorSpec for ExecutorBase {
             last_status,
         })
     }
-}
 
 /// Helper retry — padanan `tryRetry` di base.js.
 #[allow(clippy::too_many_arguments)]

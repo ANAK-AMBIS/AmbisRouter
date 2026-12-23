@@ -153,7 +153,12 @@ fn format_name(format: Format) -> &'static str {
         Format::OpenAiResponses => "openai-responses",
         Format::Claude => "claude",
         Format::Gemini => "gemini",
+        Format::GeminiCli => "gemini-cli",
         Format::Antigravity => "antigravity",
+        Format::Vertex => "vertex",
+        Format::Kiro => "kiro",
+        Format::Commandcode => "commandcode",
+        Format::Ollama => "ollama",
     }
 }
 

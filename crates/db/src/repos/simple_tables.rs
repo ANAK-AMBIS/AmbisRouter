@@ -327,7 +327,7 @@ pub fn create_pool(connection: &mut Connection, data: Record) -> Result<Record> 
     // `isActive` memakai pola `!== undefined ? value : true`.
     pool.insert(
         "isActive".into(),
-        data.get("isActive").cloned().unwrap_or_else(|| Value::Bool(true)),
+        data.get("isActive").cloned().unwrap_or(Value::Bool(true)),
     );
     pool.insert("createdAt".into(), Value::from(stamp.clone()));
     pool.insert("updatedAt".into(), Value::from(stamp));
@@ -484,7 +484,7 @@ pub fn create_combo(connection: &mut Connection, data: Record) -> Result<Record>
 
 pub fn update_combo(connection: &mut Connection, id: &str, data: Record) -> Result<Option<Record>> {
     connection.transaction(|tx| {
-        let rows = connection_all_combos(tx, id);
+        let rows = connection_all_combos(tx, id)?;
         let Some(row) = rows.first() else { return Ok(None) };
         let mut merged = combo_from_row(row);
         for (key, value) in data {
@@ -511,21 +511,22 @@ pub fn update_combo(connection: &mut Connection, id: &str, data: Record) -> Resu
 /// `rusqlite::params!` menolak `Value::Null`? Tidak — yang ditolak adalah `Value` sebagai
 /// `ToSql`. Dua pemanggil di atas memakai `params_from_iter(bind_json_pub(..))` untuk itu;
 /// yang di sini aman karena argumennya `&str`/`String`/`i64`. Fungsi kecil ini hanya membaca.
-fn connection_all_combos(tx: &rusqlite::Transaction<'_>, id: &str) -> Vec<Record> {
-    let mut statement = tx
-        .prepare(&format!("SELECT {COMBO_COLUMNS} FROM combos WHERE id = ?1"))
-        .expect("combos");
-    let mut cursor = statement.query([id]).expect("query");
+fn connection_all_combos(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+) -> std::result::Result<Vec<Record>, rusqlite::Error> {
+    let mut statement = tx.prepare(&format!("SELECT {COMBO_COLUMNS} FROM combos WHERE id = ?1"))?;
+    let mut cursor = statement.query([id])?;
     let mut rows = Vec::new();
-    while let Some(row) = cursor.next().expect("baris") {
+    while let Some(row) = cursor.next()? {
         let mut record = Map::new();
         for name in ["id", "name", "kind", "models", "createdAt", "updatedAt"] {
-            let index = row.as_ref().column_index(name).expect("kolom combos");
-            record.insert(name.to_string(), sql_to_json(row.get::<_, rusqlite::types::Value>(index).expect("nilai")));
+            let index = row.as_ref().column_index(name)?;
+            record.insert(name.to_string(), sql_to_json(row.get::<_, rusqlite::types::Value>(index)?));
         }
         rows.push(record);
     }
-    rows
+    Ok(rows)
 }
 
 /// Hapus combo; `true` bila ada baris yang hilang.

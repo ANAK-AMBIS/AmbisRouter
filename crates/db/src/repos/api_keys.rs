@@ -1,7 +1,7 @@
 //! API keys, salinan `repos/apiKeysRepo.js` plus generator/validator kunci dari
 //! `src/shared/utils/apiKey.js`.
 //!
-//! Format kunci: `sk-{machineId}-{keyId6}-{crc8}` di mana crc8 = 8 hex pertama dari
+//! Format kunci: `sk-{machineId}-{keyId24}-{crc8}` di mana crc8 = 8 hex pertama dari
 //! HMAC-SHA256(`machineId` + `keyId`) dengan rahasia bersama. Rahasia default identik dengan
 //! referensi supaya kunci yang sudah beredar tetap valid saat bermigrasi.
 
@@ -30,13 +30,21 @@ fn hmac_crc8(machine_id: &str, key_id: &str) -> String {
 }
 
 fn random_key_id() -> String {
+    // 24 karakter base36 (~124 bit) dengan rejection sampling supaya tidak bias.
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut bytes = [0u8; 6];
-    getrandom::getrandom(&mut bytes).expect("OS RNG selalu tersedia di target yang didukung");
-    bytes
-        .iter()
-        .map(|byte| CHARS[(*byte % CHARS.len() as u8) as usize] as char)
-        .collect()
+    const LEN: usize = 24;
+    let limit = 256 - (256 % CHARS.len());
+    let mut out = String::with_capacity(LEN);
+    while out.len() < LEN {
+        let mut bytes = [0u8; 32];
+        getrandom::getrandom(&mut bytes).expect("OS RNG selalu tersedia");
+        for b in bytes {
+            if (b as usize) < limit && out.len() < LEN {
+                out.push(CHARS[b as usize % CHARS.len()] as char);
+            }
+        }
+    }
+    out
 }
 
 /// Hasil `generateApiKeyWithMachine`: `(key, keyId)`.
@@ -123,13 +131,15 @@ pub fn get_by_key(connection: &Connection, key: &str) -> Result<Option<Record>> 
     Ok(rows.first().map(row_to_key))
 }
 
-/// Buat kunci baru. Panik bila `machine_id` kosong (referensi melempar `Error`).
+/// Buat kunci baru. `Err` bila `machine_id` kosong (referensi melempar `Error`).
 pub fn create(
     connection: &Connection,
     name: Option<&str>,
     machine_id: &str,
 ) -> Result<Record> {
-    assert!(!machine_id.is_empty(), "machineId is required");
+    if machine_id.is_empty() {
+        return Err(crate::error::Error::other("machineId is required"));
+    }
     let (key, _) = generate_key_with_machine(machine_id);
     let now = crate::backup::now_iso8601();
     let id = uuid_v4();
@@ -293,8 +303,8 @@ mod tests {
         let segments: Vec<&str> = key.split('-').collect();
         assert_eq!(segments.len(), 4, "{key}");
         assert_eq!(segments[2], key_id, "{key}");
-        // keyId 6 karakter alfanumerik kecil.
-        assert_eq!(key_id.len(), 6);
+        // keyId 24 karakter alfanumerik kecil.
+        assert_eq!(key_id.len(), 24);
         assert!(key_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
         // CRC 8 hex di segmen terakhir.
         let crc = segments[3];
@@ -318,7 +328,7 @@ mod tests {
         let (key, _) = generate_key_with_machine("abcdef0123456789");
         let (machine, key_id, is_new) = parse_key(&key).expect("kunci baru harus terbaca");
         assert_eq!(machine.as_deref(), Some("abcdef0123456789"));
-        assert_eq!(key_id.len(), 6);
+        assert_eq!(key_id.len(), 24);
         assert!(is_new);
 
         // Format lama: sk-{8 karakter}.

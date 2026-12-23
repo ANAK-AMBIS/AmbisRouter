@@ -200,7 +200,7 @@ pub fn merge_usage(prev: Option<Value>, next: Option<Value>) -> Option<Value> {
                 if let Some(f) = v.as_f64() {
                     if f.is_finite() {
                         let cur = merged.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-                        merged.insert(k.clone(), json!(cur.max(f)));
+                        merged.insert(k.clone(), token_number(cur.max(f)));
                     }
                 }
             } else if v.is_object() {
@@ -210,6 +210,15 @@ pub fn merge_usage(prev: Option<Value>, next: Option<Value>) -> Option<Value> {
         }
     }
     Some(Value::Object(merged))
+}
+
+/// Angka token sebagai integer JSON bila bulat (`125`, bukan `125.0`).
+fn token_number(f: f64) -> Value {
+    if f.fract() == 0.0 && f >= 0.0 && f <= u64::MAX as f64 {
+        json!(f as u64)
+    } else {
+        json!(f)
+    }
 }
 
 /// `canonicalizeUsage` dari `open-sse/utils/usageTracking.js` — kanonikalkan ke
@@ -250,13 +259,13 @@ pub fn canonicalize_usage(usage: &Value) -> Option<Value> {
     }
 
     let mut result = serde_json::Map::new();
-    result.insert("prompt_tokens".into(), serde_json::json!(prompt));
-    result.insert("completion_tokens".into(), serde_json::json!(completion));
-    result.insert("total_tokens".into(), serde_json::json!(prompt + completion));
-    result.insert("cached_tokens".into(), serde_json::json!(cached));
-    result.insert("cache_creation_input_tokens".into(), serde_json::json!(cache_creation));
+    result.insert("prompt_tokens".into(), token_number(prompt));
+    result.insert("completion_tokens".into(), token_number(completion));
+    result.insert("total_tokens".into(), token_number(prompt + completion));
+    result.insert("cached_tokens".into(), token_number(cached));
+    result.insert("cache_creation_input_tokens".into(), token_number(cache_creation));
     if reasoning > 0.0 {
-        result.insert("reasoning_tokens".into(), serde_json::json!(reasoning));
+        result.insert("reasoning_tokens".into(), token_number(reasoning));
     }
     Some(serde_json::Value::Object(result))
 }

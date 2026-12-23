@@ -464,6 +464,16 @@ impl DefaultExecutor {
     }
 
     /// Port `buildUrl` di default.js (override BaseExecutor).
+    /// Base URL untuk `url_index` (fallback multi-URL), jatuh ke base_url config.
+    fn base_url_at(&self, url_index: usize) -> String {
+        self.base
+            .get_base_urls()
+            .get(url_index)
+            .cloned()
+            .or_else(|| self.base.config.base_url.clone())
+            .unwrap_or_default()
+    }
+
     fn build_url_impl(&self, model: &str, stream: bool, url_index: usize, credentials: &Credentials) -> Result<String, String> {
         // runtimeTransport baseUrl (multi-endpoint provider).
         if let Some(rt) = credentials.provider_specific_data.get("runtimeTransport").and_then(Value::as_object) {
@@ -498,15 +508,15 @@ impl DefaultExecutor {
             return Ok(format!("{normalized}/messages"));
         }
         if self.base.config.format.as_deref() == Some("gemini") {
-            let base = self.base.config.base_url.clone().unwrap_or_default();
+            let base = self.base_url_at(url_index);
             let endpoint = if stream { ":streamGenerateContent?alt=sse" } else { ":generateContent" };
             return Ok(format!("{base}/{model}{endpoint}"));
         }
         if let Some(suffix) = &self.base.config.url_suffix {
-            let base = self.base.config.base_url.clone().unwrap_or_default();
+            let base = self.base_url_at(url_index);
             return Ok(format!("{base}{suffix}"));
         }
-        let url = self.base.config.base_url.clone().unwrap_or_default();
+        let url = self.base_url_at(url_index);
         if url.contains("{accountId}") {
             let account_id = credentials
                 .provider_specific_data
@@ -692,7 +702,7 @@ impl crate::executor::base::ExecutorSpec for DefaultExecutor {
         sleeper: &dyn crate::executor::base::Sleep,
         compute_retry_delay: Option<&dyn Fn(&crate::executor::FetchResponse, usize, u64) -> Option<Option<u64>>>,
     ) -> Result<crate::executor::base::ExecuteOk, crate::executor::base::ExecuteError> {
-        self.base.execute(request, fetch, sleeper, compute_retry_delay)
+        crate::executor::base::execute_with(self, &self.base.config.retry, request, fetch, sleeper, compute_retry_delay)
     }
 }
 

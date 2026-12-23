@@ -139,7 +139,7 @@ pub fn build_url(
             .or_else(|| model_default_location(config.provider_id, model).map(str::to_string))
             .unwrap_or_else(|| OAUTH_DEFAULT_LOCATION.to_string());
         let mut url = format!(
-            "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/{location}/publishers/google/models/{model}:{action}"
+            "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/{location}/publishers/google/models/{}:{action}", super::sigv4::escape_uri(model)
         );
         if stream {
             url += "?alt=sse";
@@ -153,10 +153,10 @@ pub fn build_url(
         .unwrap_or_else(|| RAW_KEY_DEFAULT_LOCATION.to_string());
     let mut url = match project_id {
         Some(project_id) => format!(
-            "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/{location}/publishers/google/models/{model}:{action}"
+            "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/{location}/publishers/google/models/{}:{action}", super::sigv4::escape_uri(model)
         ),
         None => format!(
-            "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:{action}"
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/{}:{action}", super::sigv4::escape_uri(model)
         ),
     };
     if stream {

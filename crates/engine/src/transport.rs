@@ -272,7 +272,10 @@ impl ReqwestClient {
         req: FetchRequest,
         proxy: Option<&ProxyConfig>,
     ) -> Result<FetchResponse, TransportError> {
-        let (client, _proxy_url) = self.client_for(&req.url, proxy)?;
+        let allow_private = crate::ssrf::allow_private_upstreams_from_env();
+        crate::ssrf::validate_upstream_url(&req.url, allow_private)
+            .map_err(|e| TransportError::Request(e.to_string()))?;
+        let (client, _proxy_url) = self.client_for(&req.url, proxy, allow_private)?;
         let response = build_request(&client, &req)
             .send()
             .await
@@ -293,7 +296,10 @@ impl ReqwestClient {
         req: FetchRequest,
         proxy: Option<&ProxyConfig>,
     ) -> Result<UpstreamStream, TransportError> {
-        let (client, _proxy_url) = self.client_for(&req.url, proxy)?;
+        let allow_private = crate::ssrf::allow_private_upstreams_from_env();
+        crate::ssrf::validate_upstream_url(&req.url, allow_private)
+            .map_err(|e| TransportError::Request(e.to_string()))?;
+        let (client, _proxy_url) = self.client_for(&req.url, proxy, allow_private)?;
         let response = build_request(&client, &req)
             .send()
             .await
@@ -309,12 +315,17 @@ impl ReqwestClient {
         &self,
         target_url: &str,
         proxy: Option<&ProxyConfig>,
+        allow_private: bool,
     ) -> Result<(reqwest::Client, Option<String>), TransportError> {
         let proxy_url = match proxy {
             Some(cfg) => cfg.resolve_for(target_url),
             None => from_env().resolve_for(target_url),
         };
-        let client = cached_client(proxy_url.as_deref(), proxy)?;
+        if let Some(p_url) = &proxy_url {
+            crate::ssrf::validate_upstream_url(p_url, allow_private)
+                .map_err(|e| TransportError::Request(format!("proxy URL ditolak: {e}")))?;
+        }
+        let client = cached_client(proxy_url.as_deref(), proxy, allow_private)?;
         Ok((client, proxy_url))
     }
 }
@@ -344,6 +355,7 @@ static CLIENT_CACHE: OnceLock<Mutex<HashMap<String, (reqwest::Client, Instant)>>
 fn cached_client(
     proxy_url: Option<&str>,
     proxy: Option<&ProxyConfig>,
+    allow_private: bool,
 ) -> Result<reqwest::Client, TransportError> {
     // ponytail: insecure TLS via env AMBIS_INSECURE_TLS=1 (fallback sertself-signed
     // MITM korporat di referensi). Kalau per-pool nanti, pindah ke ProxyConfig.
@@ -351,7 +363,13 @@ fn cached_client(
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
     let auth_user = proxy.map(|p| p.username.as_str()).unwrap_or("");
-    let key = format!("{}::{}::{}", proxy_url.unwrap_or("direct"), insecure, auth_user);
+    let key = format!(
+        "{}::{}::{}::{}",
+        proxy_url.unwrap_or("direct"),
+        insecure,
+        auth_user,
+        allow_private
+    );
 
     let map = CLIENT_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let mut guard = map.lock().expect("client cache poisoned");
@@ -372,7 +390,7 @@ fn cached_client(
             None => break,
         }
     }
-    let client = build_client(proxy_url, proxy, insecure)?;
+    let client = build_client(proxy_url, proxy, insecure, allow_private)?;
     guard.insert(key, (client.clone(), Instant::now()));
     Ok(client)
 }
@@ -381,13 +399,12 @@ fn build_client(
     proxy_url: Option<&str>,
     proxy: Option<&ProxyConfig>,
     insecure: bool,
+    allow_private: bool,
 ) -> Result<reqwest::Client, TransportError> {
-    let mut builder = reqwest::Client::builder()
-        // TLS backend mengikuti fitur reqwest di workspace. Di Windows memakai
-        // native-tls/schannel (bukan rustls): offline cache tidak punya entry
-        // index `quinn` yang dibutuhkan resolver saat mengaktifkan feature
-        // `rustls-tls` pada reqwest 0.12.28 (lihat catatan di turn ini).
-        .connect_timeout(Duration::from_millis(fetch_connect_timeout_ms()));
+    let mut builder = crate::ssrf::build_safe_client_builder(
+        allow_private,
+        Duration::from_millis(fetch_connect_timeout_ms()),
+    );
     if insecure {
         builder = builder.danger_accept_invalid_certs(true);
     }

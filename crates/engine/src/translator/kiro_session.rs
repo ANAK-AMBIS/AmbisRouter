@@ -118,6 +118,48 @@ struct SessionEntry {
 
 static SESSION_STORE: Mutex<Option<HashMap<String, SessionEntry>>> = Mutex::new(None);
 
+const MAX_SESSION_ENTRIES: usize = 5000;
+const MAX_SESSION_ENTRIES_PER_SCOPE: usize = 500;
+/// Entri lebih besar dari ini tidak di-cache (replay dilewati, request tetap jalan).
+const MAX_SESSION_ENTRY_BYTES: usize = 256 * 1024;
+
+fn evict_lru(map: &mut HashMap<String, SessionEntry>, scope_prefix: Option<&str>) {
+    let victim = map
+        .iter()
+        .filter(|(k, _)| scope_prefix.is_none_or(|p| k.starts_with(p)))
+        .min_by_key(|(_, e)| e.last_used)
+        .map(|(k, _)| k.clone());
+    if let Some(k) = victim {
+        map.remove(&k);
+    }
+}
+
+thread_local! {
+    /// Namespace isolasi store (mis. tenant id di mode hosted). Store bersifat
+    /// global per proses, jadi tanpa scope `conversation_id` pilihan klien dari
+    /// tenant berbeda akan saling bertabrakan.
+    static REPLAY_SCOPE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Jalankan `f` dengan namespace replay `scope`. Translasi berjalan sinkron di
+/// thread pemanggil, jadi thread-local cukup untuk membawa scope ke key store.
+pub fn with_replay_scope<T>(scope: &str, f: impl FnOnce() -> T) -> T {
+    struct Reset(String);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            let prev = std::mem::take(&mut self.0);
+            REPLAY_SCOPE.with(|s| *s.borrow_mut() = prev);
+        }
+    }
+    let prev = REPLAY_SCOPE.with(|s| std::mem::replace(&mut *s.borrow_mut(), scope.to_string()));
+    let _reset = Reset(prev);
+    f()
+}
+
+fn current_replay_scope() -> String {
+    REPLAY_SCOPE.with(|s| s.borrow().clone())
+}
+
 fn with_store<T>(f: impl FnOnce(&mut HashMap<String, SessionEntry>) -> T) -> T {
     let mut guard = SESSION_STORE.lock().expect("kiro session store mutex");
     let map = guard.get_or_insert_with(HashMap::new);
@@ -142,6 +184,9 @@ pub struct ReplayInput<'a> {
     pub current_content_prefix: &'a str,
     pub history: &'a [Value],
     pub current_message: &'a Value,
+    /// `false` untuk id percakapan ephemeral: tidak pernah di-lookup lagi, jadi
+    /// jangan disimpan.
+    pub persist: bool,
 }
 
 pub struct ReplayOutput {
@@ -153,7 +198,9 @@ pub struct ReplayOutput {
 /// `applyKiroSessionReplay()`: bekukan msg0 per sesi, ulangkan sebagai history
 /// pertama di turn berikutnya, dan sisipkan konteks waktu hanya di current.
 pub fn apply_kiro_session_replay(input: ReplayInput<'_>) -> ReplayOutput {
-    let key = format!("{}:{}", input.connection_id, input.conversation_id);
+    // Scope (tenant) masuk ke key agar conversation_id yang sama dari tenant lain
+    // tidak membaca atau menimpa msg0 milik tenant ini.
+    let key = format!("{}|{}:{}", current_replay_scope(), input.connection_id, input.conversation_id);
     let base_history: Vec<Value> = input.history.to_vec();
     let base_current = if input.current_message.is_null() {
         json!({ "userInputMessage": { "content": "" } })
@@ -221,7 +268,11 @@ pub fn apply_kiro_session_replay(input: ReplayInput<'_>) -> ReplayOutput {
         next_current = session_start.clone();
     }
 
-    if !input.conversation_id.is_empty() {
+    let entry_bytes = input.system_prompt.len()
+        + input.model_id.len()
+        + session_start.to_string().len();
+    if input.persist && !input.conversation_id.is_empty() && entry_bytes <= MAX_SESSION_ENTRY_BYTES {
+        let scope_prefix = format!("{}|", current_replay_scope());
         let entry = SessionEntry {
             session_start: session_start.clone(),
             model_id: input.model_id.to_string(),
@@ -229,10 +280,14 @@ pub fn apply_kiro_session_replay(input: ReplayInput<'_>) -> ReplayOutput {
             last_used: now_ms(),
         };
         with_store(|map| {
-            if map.len() >= 5000 {
-                // Evict entri tertua (insertion order, seperti Map JS).
-                if let Some(oldest) = map.keys().next().cloned() {
-                    map.remove(&oldest);
+            if !map.contains_key(&key) {
+                // Kuota per scope (tenant) dulu, lalu kuota global; keduanya evict
+                // entri yang paling lama tidak dipakai di scope yang sama bila bisa.
+                let in_scope = map.keys().filter(|k| k.starts_with(&scope_prefix)).count();
+                if in_scope >= MAX_SESSION_ENTRIES_PER_SCOPE {
+                    evict_lru(map, Some(&scope_prefix));
+                } else if map.len() >= MAX_SESSION_ENTRIES {
+                    evict_lru(map, None);
                 }
             }
             map.insert(key, entry);
@@ -389,6 +444,7 @@ mod tests {
             current_content_prefix: "[Context: now]",
             history: &history,
             current_message: &current,
+            persist: true,
         });
         assert!(!first.replayed);
         assert_eq!(first.current_message["userInputMessage"]["content"], json!("[Context: now]\n\nsecond"));
@@ -402,6 +458,7 @@ mod tests {
             current_content_prefix: "[Context: now]",
             history: &history,
             current_message: &current,
+            persist: true,
         });
         assert!(second.replayed);
         // msg0 dibekukan: tetap pesan pertama dari turn pertama.

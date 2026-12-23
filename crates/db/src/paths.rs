@@ -19,13 +19,12 @@ impl Paths {
     pub fn resolve(configured: Option<impl AsRef<Path>>) -> Self {
         if let Some(configured) = configured {
             let configured = configured.as_ref();
-            if !is_unusable_unix_path_on_windows(configured) {
-                if ensure_dir(configured).is_ok() {
+            if !is_unusable_unix_path_on_windows(configured)
+                && ensure_dir(configured).is_ok() {
                     return Self {
                         data_dir: configured.to_path_buf(),
                     };
                 }
-            }
         }
 
         for candidate in [platform_default(AMBIS_APP_NAME), platform_default(REFERENCE_APP_NAME)] {

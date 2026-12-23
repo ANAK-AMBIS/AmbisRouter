@@ -667,11 +667,13 @@ fn sanitize_gemini_function_name(name: &str) -> String {
 /// di seluruh history. Id yang sudah unik diteruskan apa adanya.
 struct ToolCallIdUniquifier {
     used: HashSet<String>,
+    /// Suffix berikutnya per id dasar, supaya id duplikat tidak memicu probing kuadratik.
+    next_suffix: HashMap<String, u32>,
 }
 
 impl ToolCallIdUniquifier {
     fn new() -> Self {
-        Self { used: HashSet::new() }
+        Self { used: HashSet::new(), next_suffix: HashMap::new() }
     }
 
     fn next(&mut self, id: &str) -> String {
@@ -681,12 +683,13 @@ impl ToolCallIdUniquifier {
         if self.used.insert(id.to_string()) {
             return id.into();
         }
-        let mut n = 2u32;
-        let mut candidate = format!("{id}-2");
+        let n = self.next_suffix.entry(id.to_string()).or_insert(2);
+        let mut candidate = format!("{id}-{n}");
         while self.used.contains(&candidate) {
-            n += 1;
+            *n += 1;
             candidate = format!("{id}-{n}");
         }
+        *n += 1;
         self.used.insert(candidate.clone());
         candidate
     }

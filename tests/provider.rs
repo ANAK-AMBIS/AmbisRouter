@@ -109,6 +109,7 @@ async fn chat_completions_sends_auth_and_streams_sse() {
             Credentials {
                 api_key: Some("sk-key".into()),
                 access_token: Some("ignored".into()),
+                ..Default::default()
             },
             Format::OpenAI,
         ))
@@ -147,6 +148,7 @@ async fn responses_path_falls_back_to_access_token_and_format_headers_are_set() 
             Credentials {
                 api_key: None,
                 access_token: Some("access-tok".into()),
+                ..Default::default()
             },
             Format::OpenAiResponses,
         ))
@@ -164,6 +166,7 @@ async fn responses_path_falls_back_to_access_token_and_format_headers_are_set() 
             Credentials {
                 api_key: Some("claude-key".into()),
                 access_token: None,
+                ..Default::default()
             },
             Format::Claude,
         ))
@@ -182,6 +185,7 @@ async fn responses_path_falls_back_to_access_token_and_format_headers_are_set() 
             Credentials {
                 api_key: Some("gemini-key".into()),
                 access_token: None,
+                ..Default::default()
             },
             Format::Gemini,
         ))

@@ -9,6 +9,7 @@ pub mod config;
 pub mod executor;
 pub mod executor_specialized;
 pub mod registry;
+pub mod ssrf;
 pub mod stream;
 pub mod transport;
 pub mod translator;

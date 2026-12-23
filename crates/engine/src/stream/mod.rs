@@ -438,11 +438,17 @@ impl SSEStream {
         };
         self.buffer.push_str(&text);
 
-        let lines: Vec<String> = self.buffer.split('\n').map(str::to_string).collect();
-        self.buffer = lines.last().cloned().unwrap_or_default();
-        let line_count = lines.len();
+        // Hanya potong bagian sampai `\n` terakhir; sisa (baris belum lengkap) tetap di buffer
+        // tanpa menyalin ulang seluruh buffer di setiap chunk.
+        let Some(last_nl) = self.buffer.rfind('\n') else {
+            return out;
+        };
+        let rest = self.buffer.split_off(last_nl + 1);
+        let complete = std::mem::replace(&mut self.buffer, rest);
+        let lines: Vec<&str> = complete[..complete.len() - 1].split('\n').collect();
 
-        for line in lines.into_iter().take(line_count.saturating_sub(1)) {
+        for line in lines {
+            let line = line.to_string();
             let trimmed = line.trim().to_string();
 
             // Capture Responses event name untuk translate openai-responses.
@@ -551,7 +557,8 @@ impl SSEStream {
 
     /// Bungkus `translate_frame` dengan translator builtin (mutable state).
     fn do_translate(&mut self, frame: &Value) -> Option<Vec<Value>> {
-        let translator = Translator::builtin();
+        static BUILTIN: std::sync::OnceLock<Translator> = std::sync::OnceLock::new();
+        let translator = BUILTIN.get_or_init(Translator::builtin);
         translator.translate_frame(
             self.target_format,
             self.source_format,

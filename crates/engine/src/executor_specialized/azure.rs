@@ -62,7 +62,9 @@ pub fn build_url_with_env(
 
     let endpoint = azure_endpoint.trim_end_matches('/').to_string();
     Ok(format!(
-        "{endpoint}/openai/deployments/{deployment}/chat/completions?api-version={api_version}"
+        "{endpoint}/openai/deployments/{}/chat/completions?api-version={}",
+        super::sigv4::escape_uri(&deployment),
+        super::sigv4::escape_uri(&api_version)
     ))
 }
 

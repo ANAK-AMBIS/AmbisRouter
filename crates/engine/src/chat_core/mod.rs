@@ -198,9 +198,17 @@ pub fn handle_chat_core<'a>(opts: ChatCoreOptions<'a>) -> Result<ChatResult, Str
     let upstream_headers = ok.headers.clone();
 
     // Streaming → SSEStream atas bytes upstream.
+    // openai→openai (openai-compatible passthrough) pakai mode Passthrough,
+    // bukan Translate: translate membuang [DONE] saat kept terminal (bug:
+    // frame penutup hilang). Format sama → passthrough lossless.
     if stream {
+        let mode = if target_format == source_format {
+            StreamMode::Passthrough
+        } else {
+            StreamMode::Translate
+        };
         let mut sse = SSEStream::new(StreamOptions {
-            mode: StreamMode::Translate,
+            mode,
             target_format,
             source_format,
             provider: Some(provider_id.to_string()),

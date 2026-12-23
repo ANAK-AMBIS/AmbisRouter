@@ -294,6 +294,8 @@ fn record(
         latency_ms: started.elapsed().as_millis() as u64,
         prompt_tokens: 0,
         completion_tokens: 0,
+        cached_tokens: 0,
+        saved_tokens: 0,
     };
     let _ = state.usage.record(event);
 }

@@ -680,6 +680,7 @@ fn build_kiro_payload(
         current_content_prefix: &current_time_context,
         history: &converted.history,
         current_message: &converted.current_message,
+        persist: !session_identity.ephemeral,
     });
 
     let canonical = canonicalize_kiro_conversation(
@@ -1093,6 +1094,7 @@ fn convert_finish_reason(reason: &str) -> String {
 
 /// State tambahan untuk kiro→claude (di luar `StreamState` engine). Disimpan
 /// sebagai JSON opaque supaya signature trait tidak berubah.
+#[derive(Debug, Default)]
 pub struct KiroClaudeState {
     pub usage: Option<Value>,
     pub message_start_sent: bool,
@@ -1458,11 +1460,12 @@ impl Pair for KiroToClaude {
         TranslatedRequest { body: ctx.body.clone(), tool_name_map: HashMap::new() }
     }
 
-    fn frame(&self, _state: &mut StreamState, _frame: &Value) -> Option<Vec<Value>> {
-        // ponytail: trait `Pair::frame` memakai `StreamState` engine; state
-        // kiro→claude punya blok thinking/tool sendiri (KiroClaudeState) sehingga
-        // dihubungkan saat executor memasok state per-stream (Fase 4).
-        None
+    fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
+        let tool_name_map = state.tool_name_map.clone();
+        let kiro = state
+            .kiro_claude
+            .get_or_insert_with(|| Box::new(KiroClaudeState::new(tool_name_map)));
+        kiro_to_claude_frame(kiro, frame)
     }
 }
 

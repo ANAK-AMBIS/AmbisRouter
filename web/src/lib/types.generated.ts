@@ -1,14 +1,17 @@
 // Generated from crates/shared/src/lib.rs by `cargo test -p ambis-shared --features ts export_types`.
 // Mirrors the serialized JSON shapes of the Rust DTOs; do not edit by hand.
 
-export type Format = "OpenAI" | "OpenAiResponses" | "Claude" | "Gemini" | "Antigravity";
+export type Format = "OpenAI" | "OpenAiResponses" | "Claude" | "Gemini" | "GeminiCli" | "Antigravity" | "Vertex" | "Kiro" | "Commandcode" | "Ollama";
 
 export interface Settings {
   [key: string]: unknown,
   requireApiKey?: boolean,
   comboStrategy?: string,
   comboStickyRoundRobinLimit?: number,
-  require_api_key: boolean,
+  /**
+ * Default `true`: instalasi baru tidak membuka `/v1` tanpa API key.
+ */
+require_api_key: boolean,
   combo_strategy: string,
   combo_sticky_round_robin_limit: number,
 }
@@ -83,6 +86,13 @@ export interface Snapshot {
 export interface Credentials {
   api_key: string | null,
   access_token: string | null,
+  refresh_token: string | null,
+  copilot_token: string | null,
+  project_id: string | null,
+  /**
+ * `providerSpecificData` mentah (Bedrock/Vertex/Azure/Codex ...).
+ */
+provider_specific: unknown,
 }
 
 export interface ProviderRequest {
@@ -109,4 +119,13 @@ export interface UsageEvent {
   latency_ms: number,
   prompt_tokens: number,
   completion_tokens: number,
+  /**
+ * Bagian dari `prompt_tokens` yang dilayani dari cache provider (prompt caching).
+ * 0 bila provider tidak melapor. `default` agar JSONL lama tetap terbaca.
+ */
+cached_tokens: number,
+  /**
+ * Taksiran token input yang dihemat Token Saver untuk request ini (0 bila mati).
+ */
+saved_tokens: number,
 }

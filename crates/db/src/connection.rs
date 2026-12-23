@@ -122,8 +122,7 @@ impl Connection {
         let mut statement = self.inner.prepare(sql)?;
         let column_names: Vec<String> = statement
             .column_names()
-            .iter()
-            .map(|name| (*name).to_string())
+            .map(str::to_owned)
             .collect();
         let mut rows = statement.query(params_from_iter(values.iter()))?;
         let mut out = Vec::new();

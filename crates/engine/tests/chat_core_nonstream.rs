@@ -4,7 +4,6 @@
 use ambis_engine::chat_core::non_streaming::translate_non_streaming_response;
 use ambis_engine::chat_core::response_translate::{
     chat_completion_to_responses, extract_reasoning_text, ollama_body_to_openai,
-    open_ai_completion_to_claude_message,
 };
 use ambis_engine::wire::Format;
 use serde_json::json;
