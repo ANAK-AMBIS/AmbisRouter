@@ -17,7 +17,7 @@ fn event(n: u64) -> UsageEvent {
         model: format!("model-{n}"),
         provider: "openai".into(),
         connection_id: if n == 0 { Some("conn-a".into()) } else { None },
-        status: 200 + n as u16,
+        status: 200 + (n % 300) as u16,
         latency_ms: 12 + n,
         prompt_tokens: 100 + n,
         completion_tokens: 20 + n,
@@ -56,5 +56,32 @@ fn appends_two_events_and_reads_them_back() {
     assert_same(&events[0], &first);
     assert_same(&events[1], &second);
 
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn concurrent_writes_stay_on_their_own_lines() {
+    let root = temp_root().join("bersamaan");
+    let writer = JsonlUsageWriter::new(root.join("usage.jsonl"));
+    std::thread::scope(|scope| {
+        for t in 0..8 {
+            let writer = &writer;
+            scope.spawn(move || (0..50).for_each(|n| writer.record(event(t * 50 + n)).unwrap()));
+        }
+    });
+    assert_eq!(read_events(&writer.path).unwrap().len(), 400);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_broken_line_does_not_hide_the_rest() {
+    let root = temp_root().join("rusak");
+    let writer = JsonlUsageWriter::new(root.join("usage.jsonl"));
+    writer.record(event(0)).unwrap();
+    let mut text = std::fs::read_to_string(&writer.path).unwrap();
+    text.push_str("{\"ts_ms\":1{\"ts_ms\":2}\n\n");
+    std::fs::write(&writer.path, text).unwrap();
+    writer.record(event(1)).unwrap();
+    assert_eq!(read_events(&writer.path).unwrap().len(), 2);
     std::fs::remove_dir_all(&root).unwrap();
 }

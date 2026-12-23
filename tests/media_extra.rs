@@ -237,47 +237,6 @@ async fn web_fetch_rejects_bad_url_and_proxies_https() {
 }
 
 #[tokio::test]
-async fn count_tokens_proxies_with_claude_key() {
-    let capture = Arc::new(Capture::default());
-    let upstream = spawn_upstream(capture.clone()).await;
-    let snap = snapshot(
-        &format!("{upstream}/v1"),
-        "anthropic",
-        "claude",
-        "sk-ant-secret",
-        "claude-sonnet-4-20250514",
-    );
-    let base = spawn_media(snap).await;
-
-    let res = reqwest::Client::new()
-        .post(format!("{base}/v1/messages/count_tokens"))
-        .json(&json!({
-            "model": "anthropic/claude-sonnet-4-20250514",
-            "messages": [{ "role": "user", "content": "hi" }]
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::ACCEPTED);
-    assert_eq!(
-        capture.path.lock().unwrap().as_deref(),
-        Some("/v1/messages/count_tokens")
-    );
-    assert_eq!(
-        capture.x_api_key.lock().unwrap().as_deref(),
-        Some("sk-ant-secret")
-    );
-    assert_eq!(
-        capture.api_version.lock().unwrap().as_deref(),
-        Some("2023-06-01")
-    );
-    assert_eq!(
-        capture.auth.lock().unwrap().as_deref(),
-        Some("Bearer sk-ant-secret")
-    );
-}
-
-#[tokio::test]
 async fn models_info_uses_catalog_and_alias_without_network() {
     let mut snap = snapshot(
         "http://127.0.0.1:1/v1",

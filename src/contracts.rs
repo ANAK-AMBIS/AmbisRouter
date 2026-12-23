@@ -1,19 +1,15 @@
 //! Kontrak sisi server. Tipe data murni berasal dari `ambis_shared`.
 
 pub use ambis_shared::{
-    ApiKey, Combo, Connection, Credentials, Format, ProviderNode, ProviderRequest, Route,
+    ApiKey, Combo, Connection, Credentials, Format, ProviderNode, Route,
     Settings, Snapshot, UsageEvent,
 };
 
-use axum::body::Bytes;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use futures_util::Stream;
 use serde_json::json;
 use std::path::PathBuf;
-use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
 pub trait ConfigStore: Send + Sync {
@@ -23,19 +19,6 @@ pub trait ConfigStore: Send + Sync {
 pub trait WritableConfigStore: ConfigStore {
     fn save(&self, snap: &Snapshot) -> Result<(), BridgeError>;
     fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError>;
-}
-
-pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, BridgeError>> + Send>>;
-
-pub struct ProviderResponse {
-    pub status: StatusCode,
-    pub headers: HeaderMap,
-    pub stream: ByteStream,
-}
-
-#[async_trait::async_trait]
-pub trait Executor: Send + Sync {
-    async fn execute(&self, req: ProviderRequest) -> Result<ProviderResponse, BridgeError>;
 }
 
 pub trait ModelResolver: Send + Sync {
@@ -49,25 +32,6 @@ pub trait AccountPicker: Send + Sync {
 
 pub trait ComboStrategy: Send + Sync {
     fn order(&self, routes: Vec<Route>, snap: &Snapshot) -> Vec<Route>;
-}
-
-pub trait RequestTranslator: Send + Sync {
-    fn detect(&self, body: &serde_json::Value) -> Format;
-    fn translate(
-        &self,
-        body: &serde_json::Value,
-        from: Format,
-        to: Format,
-    ) -> Result<serde_json::Value, BridgeError>;
-}
-
-pub trait ResponseTranslator: Send + Sync {
-    fn translate_frame(
-        &self,
-        frame: &[u8],
-        from: Format,
-        to: Format,
-    ) -> Result<Vec<u8>, BridgeError>;
 }
 
 pub trait UsageWriter: Send + Sync {
@@ -169,5 +133,3 @@ pub fn reference_database() -> Option<PathBuf> {
         .map(|dir| dir.join("db").join("data.sqlite"))
         .find(|path| path.is_file())
 }
-
-pub type Shared<T> = Arc<T>;

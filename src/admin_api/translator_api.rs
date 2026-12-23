@@ -4,8 +4,12 @@
 //! bisa mengirim URL arbitrer (SSRF).
 
 use crate::{
-    credentials, target_format, upstream_base, ApiError, ApiResult, Components, Format, Snapshot,
+    credentials, outbound, target_format, upstream_base, ApiError, ApiResult, Components, Format,
+    Snapshot,
 };
+use ambis_engine::chat_core::detect_format;
+use ambis_engine::translator::{RequestContext, Translator};
+use ambis_engine::wire::Format as Wire;
 use axum::{
     body::Body,
     extract::State,
@@ -132,63 +136,45 @@ fn request_body(body: &Value) -> &Value {
     body.get("body").filter(|v| v.is_object()).unwrap_or(body)
 }
 
-fn parse_format(raw: Option<&str>) -> Result<Option<Format>, ApiError> {
+fn parse_format(raw: Option<&str>) -> Result<Option<Wire>, ApiError> {
     let Some(raw) = raw else { return Ok(None) };
-    let format = match raw.trim().to_ascii_lowercase().as_str() {
-        "openai" | "openai-chat" | "chat" => Format::OpenAI,
-        "claude" | "anthropic" => Format::Claude,
-        "responses" | "openai-responses" | "openai_responses" | "openairesponses" => {
-            Format::OpenAiResponses
-        }
-        "gemini" => Format::Gemini,
-        "antigravity" => Format::Antigravity,
-        _ => return Err(ApiError::bad("unknown format")),
+    let name = raw.trim().to_ascii_lowercase();
+    let name = match name.as_str() {
+        "openai-chat" | "chat" => "openai",
+        "anthropic" => "claude",
+        "responses" | "openai_responses" | "openairesponses" => "openai-responses",
+        other => other,
     };
-    Ok(Some(format))
+    name.parse().map(Some).map_err(|_| ApiError::bad("unknown format"))
 }
 
-fn format_name(format: Format) -> &'static str {
-    match format {
-        Format::OpenAI => "openai",
-        Format::OpenAiResponses => "openai-responses",
-        Format::Claude => "claude",
-        Format::Gemini => "gemini",
-        Format::GeminiCli => "gemini-cli",
-        Format::Antigravity => "antigravity",
-        Format::Vertex => "vertex",
-        Format::Kiro => "kiro",
-        Format::Commandcode => "commandcode",
-        Format::Ollama => "ollama",
-    }
-}
-
-fn translate_inner(state: &Components, body: &Value) -> Result<Value, ApiError> {
+fn translate_inner(body: &Value) -> Result<Value, ApiError> {
     let request = request_body(body);
     let from = match parse_format(body.get("from").and_then(Value::as_str))? {
         Some(format) => format,
-        None => state.req_translator.detect(request),
+        None => detect_format(request),
     };
-    let to = match parse_format(body.get("to").and_then(Value::as_str))? {
-        Some(format) => format,
-        None => Format::OpenAI,
+    let to = parse_format(body.get("to").and_then(Value::as_str))?.unwrap_or(Wire::Openai);
+    let context = RequestContext {
+        model: request["model"].as_str().unwrap_or(""),
+        body: request,
+        stream: request["stream"].as_bool() == Some(true),
+        provider: body["provider"].as_str().unwrap_or(""),
     };
-    let translated = state
-        .req_translator
-        .translate(request, from, to)
-        .map_err(|_| ApiError::bad("translation failed"))?;
+    let translated = Translator::builtin()
+        .translate_chat_request(from, to, &context)
+        .ok_or_else(|| ApiError::bad("translation failed"))?
+        .body;
     Ok(json!({
         "translated": translated,
-        "from": format_name(from),
-        "to": format_name(to),
+        "from": from.as_str(),
+        "to": to.as_str(),
     }))
 }
 
 /// POST /api/translator/translate.
-pub async fn translate(
-    State(state): State<Arc<Components>>,
-    Json(body): Json<Value>,
-) -> ApiResult {
-    finish("translate", translate_inner(&state, &body)).map(Json)
+pub async fn translate(Json(body): Json<Value>) -> ApiResult {
+    finish("translate", translate_inner(&body)).map(Json)
 }
 
 /// POST /api/translator/send — proxy ke koneksi aktif, bukan URL dari klien.
@@ -216,17 +202,16 @@ async fn send_inner(state: &Components, body: &Value) -> Result<Response, ApiErr
 
     let target = target_format(&conn.provider, conn);
     let base = upstream_base(&snap, &conn.provider, conn);
-    // ponytail:path mengikuti HttpExecutor (Responses → /responses, lain →
-    // /chat/completions). Upgrade: path per-format milik executor 9router.
     let path = match target {
         Format::OpenAiResponses => "/responses",
+        Format::Claude => "/messages",
         _ => "/chat/completions",
     };
     let url = format!("{}{path}", base.trim_end_matches('/'));
 
     let secret = credentials(conn);
     let secret = secret.api_key.or(secret.access_token);
-    let mut builder = reqwest::Client::new()
+    let mut builder = outbound::client()
         .post(&url)
         .header(CONTENT_TYPE, "application/json");
     if let Some(secret) = secret {
@@ -243,11 +228,8 @@ async fn send_inner(state: &Components, body: &Value) -> Result<Response, ApiErr
         builder = builder.header("anthropic-version", "2023-06-01");
     }
 
-    let upstream = builder
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|_| ApiError::internal("upstream request failed"))?;
+    let upstream =
+        outbound::send(&snap, conn, builder.json(&payload)).await.map_err(ApiError::internal)?;
     let status = upstream.status();
     let content_type = upstream
         .headers()

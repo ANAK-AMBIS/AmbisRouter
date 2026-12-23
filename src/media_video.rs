@@ -1,6 +1,5 @@
 //! Port endpoint video 9router (xAI Grok Imagine shape): generations, edits,
-//! extensions, dan poll status. Pattern proxy `media.rs` — reqwest langsung
-//! karena `state.executor` pathnya hardcode `/chat/completions`.
+//! extensions, dan poll status. Diteruskan apa adanya seperti `media.rs`.
 //!
 //! Lead: `nest("/v1", media_video::router())`. Path di sini relatif `/v1`.
 
@@ -16,11 +15,11 @@ use axum::{
     Json, Router,
 };
 use serde_json::{json, Value};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{
-    credentials, target_format, upstream_base, Components, Connection, Format, UsageEvent,
+    credentials, outbound, target_format, upstream_base, Components, Connection, Format, UsageEvent,
 };
 
 pub fn router() -> Router<Arc<Components>> {
@@ -29,11 +28,6 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/videos/edits", post(edits))
         .route("/videos/extensions", post(extensions))
         .route("/videos/{id}", get(status))
-}
-
-fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(reqwest::Client::new)
 }
 
 fn error_response(status: StatusCode, message: &str) -> Response {
@@ -139,7 +133,7 @@ async fn proxy_create(
             Err(e) => return e,
         };
         let builder = match apply_auth(
-            client()
+            outbound::client()
                 .post(url)
                 .header(CONTENT_TYPE, content_type.clone()),
             &conn,
@@ -152,7 +146,7 @@ async fn proxy_create(
         let sent = if let Some(value) = json_value.as_mut() {
             value["model"] = json!(route.model);
             match serde_json::to_vec(value) {
-                Ok(payload) => builder.body(payload).send().await,
+                Ok(payload) => outbound::send(&snap, &conn, builder.body(payload)).await,
                 Err(_) => {
                     last_error = "invalid request body";
                     last_status = StatusCode::BAD_REQUEST;
@@ -160,7 +154,7 @@ async fn proxy_create(
                 }
             }
         } else {
-            builder.body(body.clone()).send().await
+            outbound::send(&snap, &conn, builder.body(body.clone())).await
         };
 
         match sent {
@@ -226,7 +220,7 @@ async fn status(
         Err(e) => return e,
     };
     let builder = match apply_auth(
-        client().get(url),
+        outbound::client().get(url),
         &conn,
         target_format(&conn.provider, &conn),
     ) {
@@ -234,7 +228,7 @@ async fn status(
         Err(e) => return e,
     };
 
-    match builder.send().await {
+    match outbound::send(&snap, &conn, builder).await {
         Ok(upstream) => {
             let status = upstream.status();
             record(&state, "", &conn.provider, &conn, status, started);

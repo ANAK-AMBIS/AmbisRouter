@@ -1,7 +1,7 @@
 //! Port probe endpoint 9router: `[id]/test`, `[id]/test-models`, `validate`, `test-batch`.
 //! URL upstream selalu berasal dari snapshot + `upstream_base`, bukan dari klien.
 
-use crate::{credentials, target_format, upstream_base, Components, Connection, Format};
+use crate::{credentials, outbound, target_format, upstream_base, Components, Connection, Format};
 use ambis_shared::providers as catalog;
 use axum::{
     extract::{Path, Query, State},
@@ -71,7 +71,7 @@ async fn probe(state: &Components, id: &str) -> (StatusCode, Value) {
     let (method, url) = probe_url(&upstream_base(&snap, &conn.provider, conn), target);
     let cred = credentials(conn);
     let secret = cred.api_key.or(cred.access_token);
-    let client = reqwest::Client::new();
+    let client = outbound::client();
     let mut builder = match method {
         "post" => client.post(&url),
         _ => client.get(&url),
@@ -93,7 +93,7 @@ async fn probe(state: &Components, id: &str) -> (StatusCode, Value) {
     }
 
     let latency = |started: Instant| started.elapsed().as_millis() as u64;
-    match builder.timeout(TIMEOUT).send().await {
+    match outbound::send(&snap, conn, builder.timeout(TIMEOUT)).await {
         Ok(upstream) => {
             let status = upstream.status();
             let mut body = json!({

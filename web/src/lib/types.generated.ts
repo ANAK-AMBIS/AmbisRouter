@@ -95,15 +95,6 @@ export interface Credentials {
 provider_specific: unknown,
 }
 
-export interface ProviderRequest {
-  provider: string,
-  model: string,
-  body: unknown,
-  base_url: string,
-  credentials: Credentials | null,
-  target_format: Format,
-}
-
 export interface Route {
   provider: string,
   model: string,

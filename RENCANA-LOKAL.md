@@ -1,6 +1,6 @@
 # Rencana: AmbisRouter sebagai 9router versi Rust yang diinstal per orang
 
-Status: disetujui 2026-12-23. Tahap 0 dan 1 dikerjakan di branch `lokal/tahap-0-1`.
+Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`). Berikutnya Tahap 3.
 Dokumen ini menggantikan [`PLAN-REWRITE-9ROUTER.md`](docs/arsip/PLAN-REWRITE-9ROUTER.md) untuk urutan kerja. Detail kontrak di dokumen lama (cooldown, timeout, bentuk error) tetap berlaku.
 
 ## Tujuan
@@ -95,6 +95,8 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 
 **Selesai jika:** Claude Code, Codex CLI, dan OpenCode bisa streaming dan memanggil tool lewat provider berformat OpenAI maupun Claude.
 
+**Hasil:** Claude Code 2.1.72, Codex CLI 0.118.0, dan OpenCode 2.2.0 asli sudah streaming dan memanggil tool lewat provider **tiruan** berformat OpenAI dan Claude. Belum diuji dengan provider sungguhan. Ikut dikerjakan karena jalur chat tidak berguna tanpanya: pindah ke akun atau model berikutnya saat 401, 429, dan 5xx, dengan istirahat tetap 30 detik. Aturan lengkapnya tetap di Tahap 4. Provider yang belum didukung menjawab 501, daftarnya di [BACKEND-PARITY.md](BACKEND-PARITY.md).
+
 ### Tahap 3: Pindah ke SQLite (S)
 
 - Nyalakan fitur `database-sqlite` Laravel Rust. `rusqlite` sudah dinaikkan ke 0.43 supaya keduanya memakai SQLite yang sama.
@@ -109,7 +111,8 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 - Pindah akun otomatis: aturan error, backoff bertingkat, `Retry-After`, kunci per model.
 - Combo: fallback dan round-robin dulu, lalu fusion dan smart.
 - Pembaruan token OAuth, mulai dari Codex, Kiro, Grok CLI, dan CodeBuddy. Setelah itu GitHub Copilot dan Gemini CLI beserta login-nya.
-- Executor Kiro.
+- Executor Kiro, dan pertukaran token service account Vertex.
+- Buang gambar otomatis untuk model yang tidak bisa membacanya.
 - Token saver, kuota, dan biaya pemakaian.
 
 **Selesai jika:** akun pertama yang terkena 429 pindah ke akun kedua tanpa error di klien, dan koneksi OAuth tetap jalan setelah token kedaluwarsa.
@@ -117,7 +120,7 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 ### Tahap 5: Dashboard dan CLI Tools (S)
 
 - CLI Tools: atur Claude Code, Codex, OpenCode, Cline, dan Copilot dengan satu klik. File lama dicadangkan dan bisa dikembalikan.
-- Isi halaman yang masih kosong: Quota, Token Saver, Proxy Pools. Console Log dibuat langsung.
+- Isi halaman yang masih kosong: Quota, Token Saver, Proxy Pools (termasuk memilih pool di halaman koneksi). Console Log dibuat langsung.
 - Ambil perbaikan tampilan dan logo dari AmbisRouterWeb. Halaman tetap ditulis dalam Svelte.
 
 **Selesai jika:** pengguna baru bisa memakai Claude Code lewat router tanpa mengedit file sendiri.

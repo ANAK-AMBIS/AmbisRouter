@@ -205,18 +205,6 @@ pub struct Credentials {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[derive(Clone, Debug)]
-pub struct ProviderRequest {
-    pub provider: String,
-    pub model: String,
-    #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-    pub body: Value,
-    pub base_url: String,
-    pub credentials: Option<Credentials>,
-    pub target_format: Format,
-}
-
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Route {
     pub provider: String,
@@ -341,8 +329,6 @@ mod ts_export {
         out.push_str("\n\n");
         out.push_str(&iface::<Credentials>(&[]));
         out.push_str("\n\n");
-        out.push_str(&iface::<ProviderRequest>(&[]));
-        out.push_str("\n\n");
         out.push_str(&iface::<Route>(&[]));
         out.push_str("\n\n");
         out.push_str(&iface::<UsageEvent>(&[]));
@@ -351,7 +337,7 @@ mod ts_export {
         // ponytail: self-check — every required DTO must be present before we overwrite the file.
         for name in [
             "Format", "Settings", "Connection", "ProviderNode", "ApiKey", "Combo", "Snapshot",
-            "Credentials", "ProviderRequest", "Route", "UsageEvent",
+            "Credentials", "Route", "UsageEvent",
         ] {
             assert!(
                 out.contains(&format!(" {name} ")),

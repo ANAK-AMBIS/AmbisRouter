@@ -28,11 +28,11 @@ impl ModelResolver for ComboModelResolver {
             return combo
                 .models
                 .iter()
-                .map(|m| route_from_model(strip_marker(m), Some(combo.name.clone())))
+                .map(|m| route_from_model(snap, strip_marker(m), Some(combo.name.clone())))
                 .collect();
         }
 
-        Ok(vec![route_from_model(name, None)?])
+        Ok(vec![route_from_model(snap, name, None)?])
     }
 }
 
@@ -40,10 +40,10 @@ fn strip_marker(s: &str) -> String {
     s.replace("[1m]", "")
 }
 
-fn route_from_model(model: String, combo_name: Option<String>) -> Result<Route, BridgeError> {
+fn route_from_model(snap: &Snapshot, model: String, combo_name: Option<String>) -> Result<Route, BridgeError> {
     let (provider, model) = match model.split_once('/') {
         Some((p, m)) => (p.to_owned(), m.to_owned()),
-        None => ("openai".to_owned(), model),
+        None => (infer_provider(snap, &model).to_owned(), model),
     };
     if provider.is_empty() || model.is_empty() {
         return Err(BridgeError::NotFound(format!("{provider}/{model}")));
@@ -53,4 +53,24 @@ fn route_from_model(model: String, combo_name: Option<String>) -> Result<Route, 
         model,
         combo_name,
     })
+}
+
+/// Nama model tanpa provider, seperti bawaan Claude Code dan Codex: tebak dari awalannya, dan
+/// utamakan provider yang akunnya memang ada.
+fn infer_provider(snap: &Snapshot, model: &str) -> &'static str {
+    let model = model.to_ascii_lowercase();
+    let starts = |names: &[&str]| names.iter().any(|name| model.starts_with(name));
+    let options: &[&'static str] = if starts(&["claude-"]) {
+        &["anthropic", "claude"]
+    } else if starts(&["gpt-5.", "gpt-6", "codex-"]) {
+        &["codex", "openai"]
+    } else if starts(&["gemini-"]) {
+        &["gemini", "gemini-cli"]
+    } else {
+        &["openai"]
+    };
+    options
+        .iter()
+        .find(|p| snap.connections.iter().any(|c| c.is_active && c.provider == **p))
+        .unwrap_or(&options[0])
 }

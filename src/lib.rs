@@ -2,6 +2,7 @@ pub mod account;
 pub mod admin_api;
 pub mod admin_auth;
 pub mod app;
+pub mod chat;
 pub mod combo;
 pub mod config;
 pub mod config_store;
@@ -11,46 +12,36 @@ pub mod dashboard_auth;
 pub mod local_guard;
 pub mod media;
 pub mod media_extra;
-pub mod media_native;
 pub mod media_video;
 pub mod model;
 pub mod oauth;
-pub mod provider;
-pub mod response;
+pub mod outbound;
 pub mod secrets;
 pub mod setup;
 pub mod store;
-pub mod translator;
 pub mod usage;
 
 pub use contracts::*;
 
 use axum::{
-    body::{Body, Bytes},
+    body::Body,
     extract::{DefaultBodyLimit, State},
-    http::{
-        header::{AUTHORIZATION, CONTENT_TYPE},
-        HeaderMap, Request, StatusCode,
-    },
+    http::{header::AUTHORIZATION, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
-use futures_util::{stream, Stream, StreamExt};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use account::CooldownAccountPicker;
 use combo::FallbackComboStrategy;
 use config_store::JsonConfigStore;
 use config::ConfigLoader;
 use model::ComboModelResolver;
-use provider::HttpExecutor;
-use response::SseTranslator;
-use translator::FormatTranslator;
 use usage::{read_events, JsonlUsageWriter};
 
 /// Config source statis. Dipakai test dan mode tanpa DB 9router.
@@ -66,12 +57,9 @@ impl ConfigStore for StaticStore {
 pub struct Components {
     pub loader: Arc<ConfigLoader>,
     pub config: Arc<dyn WritableConfigStore>,
-    pub executor: Arc<dyn Executor>,
     pub resolver: Arc<dyn ModelResolver>,
     pub picker: Arc<dyn AccountPicker>,
     pub combo: Arc<dyn ComboStrategy>,
-    pub req_translator: Arc<dyn RequestTranslator>,
-    pub res_translator: Arc<dyn ResponseTranslator>,
     pub usage: Arc<dyn UsageWriter>,
     pub usage_path: PathBuf,
 }
@@ -116,12 +104,9 @@ impl Components {
         Self {
             loader,
             config,
-            executor: Arc::new(HttpExecutor::new()),
             resolver: Arc::new(ComboModelResolver::new()),
             picker: Arc::new(CooldownAccountPicker::new()),
             combo: Arc::new(FallbackComboStrategy::new()),
-            req_translator: Arc::new(FormatTranslator::new()),
-            res_translator: Arc::new(SseTranslator::new()),
             usage: Arc::new(JsonlUsageWriter::new(usage_path.clone())),
             usage_path,
         }
@@ -142,10 +127,9 @@ pub fn router(components: Components) -> Router {
 
     let v1 = Router::new()
         .route("/models", get(models))
-        .route("/chat/completions", post(chat))
+        .merge(chat::router())
         .merge(media::router())
         .merge(media_extra::router())
-        .merge(media_native::router())
         .merge(media_video::router())
         .layer(DefaultBodyLimit::max(max_body_bytes))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth));
@@ -326,112 +310,6 @@ async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
     Json(json!({ "object": "list", "data": data }))
 }
 
-async fn chat(State(state): State<Arc<Components>>, _headers: HeaderMap, body: Bytes) -> Response {
-    let started = Instant::now();
-    let body: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(v) => v,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": format!("invalid JSON: {e}") })),
-            )
-                .into_response()
-        }
-    };
-    let Some(requested) = body.get("model").and_then(|v| v.as_str()).map(str::to_owned) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "missing model" })),
-        )
-            .into_response();
-    };
-
-    let snap = state.loader.snapshot();
-    let source = state.req_translator.detect(&body);
-    let routes = match state.resolver.resolve(&snap, &requested) {
-        Ok(routes) => state.combo.order(routes, &snap),
-        Err(e) => return error_response(StatusCode::BAD_REQUEST, &e.to_string()),
-    };
-
-    let mut last_error = String::from("no available provider");
-    let mut last_status = StatusCode::SERVICE_UNAVAILABLE;
-
-    for route in &routes {
-        let Some(conn) = state.picker.pick(&snap, &route.provider) else {
-            last_error = format!("no active credentials for {}", route.provider);
-            continue;
-        };
-        let target = target_format(&route.provider, &conn);
-        let translated = match state.req_translator.translate(&body, source, target) {
-            Ok(mut v) => {
-                v["model"] = json!(route.model);
-                v
-            }
-            Err(e) => {
-                last_error = e.to_string();
-                continue;
-            }
-        };
-        let req = ProviderRequest {
-            provider: route.provider.clone(),
-            model: route.model.clone(),
-            body: translated,
-            base_url: upstream_base(&snap, &route.provider, &conn),
-            credentials: Some(credentials(&conn)),
-            target_format: target,
-        };
-
-        match state.executor.execute(req).await {
-            Ok(res) => {
-                let status = res.status;
-                let content_type = res
-                    .headers
-                    .get(CONTENT_TYPE)
-                    .cloned()
-                    .unwrap_or_else(|| HeaderValue::from_static("text/event-stream"));
-                let stream = translate_stream(res.stream, state.res_translator.clone(), target, source);
-                if let Err(e) = state.usage.record(usage_event(
-                    &route,
-                    &conn,
-                    status,
-                    started.elapsed().as_millis() as u64,
-                )) {
-                    tracing::warn!(error = %e, "usage record failed");
-                }
-                return Response::builder()
-                    .status(status)
-                    .header(CONTENT_TYPE, content_type)
-                    .body(Body::from_stream(stream))
-                    .expect("valid response builder");
-            }
-            Err(e) => {
-                last_error = e.to_string();
-                last_status = StatusCode::BAD_GATEWAY;
-                state.picker.mark_unavailable(&conn.id, Duration::from_secs(30));
-            }
-        }
-    }
-
-    if let Err(e) = state.usage.record(usage_event_without_conn(
-        &requested,
-        last_status,
-        started.elapsed().as_millis() as u64,
-    )) {
-        tracing::warn!(error = %e, "usage record failed");
-    }
-    error_response(last_status, &last_error)
-}
-
-fn error_response(status: StatusCode, message: &str) -> Response {
-    (
-        status,
-        Json(json!({ "error": json!(message) })),
-    )
-        .into_response()
-}
-
-use axum::http::HeaderValue;
-
 pub(crate) fn target_format(provider: &str, conn: &Connection) -> Format {
     if let Some(format) = conn.string("format") {
         match format.as_str() {
@@ -453,27 +331,32 @@ pub(crate) fn target_format(provider: &str, conn: &Connection) -> Format {
     }
 }
 
-pub(crate) fn upstream_base(snap: &Snapshot, provider: &str, conn: &Connection) -> String {
-    // HttpExecutor menambah `/chat/completions` (atau `/responses`) sendiri, jadi
-    // base harus TANPA suffix endpoint — dari sumber 9router maupun katalog.
-    let raw = conn
-        .string("baseUrl")
+/// Node "OpenAI/Anthropic compatible" yang memiliki provider ini.
+pub(crate) fn provider_node<'a>(snap: &'a Snapshot, provider: &str) -> Option<&'a ProviderNode> {
+    snap.nodes.iter().find(|n| !n.id.is_empty() && provider.contains(&n.id))
+}
+
+/// Alamat dari pengguna: koneksi, node, lalu `UPSTREAM_BASE_URL`.
+pub(crate) fn custom_base(snap: &Snapshot, provider: &str, conn: &Connection) -> Option<String> {
+    conn.string("baseUrl")
         .or_else(|| conn.string("base_url"))
-        .or_else(|| {
-            snap.nodes
-                .iter()
-                .find(|n| provider.contains(&n.id))
-                .and_then(|n| n.base_url.clone())
-        })
+        .or_else(|| provider_node(snap, provider).and_then(|n| n.base_url.clone()))
         .or_else(|| std::env::var("UPSTREAM_BASE_URL").ok())
+        .filter(|url| !url.trim().is_empty())
+}
+
+/// Alamat dasar tanpa akhiran endpoint, untuk endpoint selain chat.
+pub(crate) fn upstream_base(snap: &Snapshot, provider: &str, conn: &Connection) -> String {
+    let raw = custom_base(snap, provider, conn)
         .or_else(|| ambis_shared::providers::get(provider).map(|p| p.base_url.to_owned()))
-        .unwrap_or_else(|| "http://127.0.0.1:20128".into());
-    for suffix in ["/chat/completions", "/responses"] {
-        if let Some(stripped) = raw.strip_suffix(suffix) {
-            return stripped.trim_end_matches('/').to_owned();
-        }
-    }
-    raw.trim_end_matches('/').to_owned()
+        .unwrap_or_default();
+    let raw = raw.trim().trim_end_matches('/');
+    ["/chat/completions", "/responses", "/messages"]
+        .iter()
+        .find_map(|suffix| raw.strip_suffix(suffix))
+        .unwrap_or(raw)
+        .trim_end_matches('/')
+        .to_owned()
 }
 
 pub(crate) fn credentials(conn: &Connection) -> Credentials {
@@ -482,93 +365,6 @@ pub(crate) fn credentials(conn: &Connection) -> Credentials {
         access_token: conn.string("accessToken"),
         ..Default::default()
     }
-}
-
-fn usage_event(
-    route: &Route,
-    conn: &Connection,
-    status: StatusCode,
-    latency_ms: u64,
-) -> UsageEvent {
-    UsageEvent {
-        ts_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0),
-        model: route.model.clone(),
-        provider: route.provider.clone(),
-        connection_id: Some(conn.id.clone()),
-        status: status.as_u16(),
-        latency_ms,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        cached_tokens: 0,
-        saved_tokens: 0,
-    }
-}
-
-fn usage_event_without_conn(model: &str, status: StatusCode, latency_ms: u64) -> UsageEvent {
-    UsageEvent {
-        ts_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0),
-        model: model.to_owned(),
-        provider: String::new(),
-        connection_id: None,
-        status: status.as_u16(),
-        latency_ms,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        cached_tokens: 0,
-        saved_tokens: 0,
-    }
-}
-
-/// Buffer frame SSE (`\n\n`) lalu terjemahkan satu per satu.
-fn translate_stream<S>(
-    upstream: S,
-    translator: Arc<dyn ResponseTranslator>,
-    from: Format,
-    to: Format,
-) -> ByteStream
-where
-    S: Stream<Item = Result<Bytes, BridgeError>> + Send + Unpin + 'static,
-{
-    Box::pin(stream::unfold(
-        (upstream, Vec::new(), false),
-        move |(mut s, mut buf, done)| {
-            let translator = translator.clone();
-            async move {
-                if done {
-                    return None;
-                }
-                loop {
-                    if let Some(pos) = buf.windows(2).position(|w| w == b"\n\n") {
-                        let frame: Vec<u8> = buf.drain(..pos + 2).collect();
-                        let out = translator
-                            .translate_frame(&frame, from, to)
-                            .unwrap_or(frame);
-                        return Some((Ok(Bytes::from(out)), (s, buf, false)));
-                    }
-                    match s.next().await {
-                        Some(Ok(chunk)) => buf.extend_from_slice(&chunk),
-                        Some(Err(e)) => return Some((Err(e), (s, buf, true))),
-                        None => {
-                            if buf.is_empty() {
-                                return None;
-                            }
-                            let frame = std::mem::take(&mut buf);
-                            let out = translator
-                                .translate_frame(&frame, from, to)
-                                .unwrap_or(frame);
-                            return Some((Ok(Bytes::from(out)), (s, buf, true)));
-                        }
-                    }
-                }
-            }
-        },
-    ))
 }
 
 #[cfg(test)]

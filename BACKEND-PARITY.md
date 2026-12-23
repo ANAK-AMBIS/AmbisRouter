@@ -29,8 +29,8 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 | Deploy | `POST /api/proxy-pools/{id}/deploy/{vercel,netlify,deno,cloudflare}`, `POST /api/proxy-pools/{vercel,netlify,deno,cloudflare}-deploy`, `POST /api/version/update` |
 | Media | `POST /v1/embeddings`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `GET /v1/audio/voices` |
 | Video | `POST /v1/videos/{generations,edits,extensions}`, `GET /v1/videos/{id}` |
-| Native format | `POST /v1/messages`, `/v1/responses`, `/v1/responses/compact` |
-| Util | `POST /v1/search`, `/v1/systemone`, `/v1/messages/count_tokens`, `GET|POST /v1/web/fetch`, `GET /v1/models/info` |
+| Chat | `POST /v1/chat/completions`, `/v1/messages`, `/v1/messages/count_tokens` (lokal), `/v1/responses`, `/v1/responses/compact` |
+| Util | `POST /v1/search`, `/v1/systemone`, `GET|POST /v1/web/fetch`, `GET /v1/models/info` |
 | Proxy pools | `GET/POST /api/proxy-pools`, `GET/PUT/DELETE /api/proxy-pools/{id}`, `POST /api/proxy-pools/{id}/test` |
 | CLI tools | `GET /api/cli-tools/all-statuses`, `GET/PUT /api/cli-tools/{tool}/settings`, `POST /api/cli-tools/{tool}/apply` |
 | Headroom | `GET /api/headroom/{status,extras}`, `POST /api/headroom/{start,stop,restart}` |
@@ -42,8 +42,18 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 
 Sumber data: `ambis-config.json` (source of truth). Import SQLite 9router sekarang juga membaca `proxyPools`, `usageHistory`, `requestDetails`, `customModels`, `disabledModels`, `mitmAlias`, dan `apiKeys.accessRestricted/accessAllow`.
 
+Data engine dibuat dari salinan 9router: `node scripts/gen-registry.mjs` (provider dan model) dan `node scripts/gen-capabilities.mjs` (kemampuan model). Tes golden membandingkan hasil terjemahan dengan 9router asli.
+
+Sengaja berbeda dari 9router di jalur chat:
+
+- Klien OpenAI selalu menerima `[DONE]`, juga saat provider-nya Gemini.
+- Stream yang kosong atau putus di tengah menjadi error yang terlihat klien, bukan jawaban kosong.
+- Pool proxy dengan `strictProxy` yang mati menolak request, tidak pernah keluar lewat IP asli.
+
 ## Belum di-port
 
+- Chat: provider yang butuh protokol khusus (Antigravity, Kiro, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua `*-web`) menjawab 501. Vertex dengan service account JSON butuh pertukaran token (Tahap 4). Gambar untuk model tanpa penglihatan belum dibuang otomatis.
+- Proxy pool dipasang ke koneksi lewat `PUT /api/providers/{id}` dengan `providerSpecificData.proxyPoolId`; halamannya di dashboard menyusul di Tahap 5.
 - OAuth masih belum: beberapa provider langka. Kiro social dan minimax lease sudah ada (network hanya via env override).
 - Xiaomi MiMo ECDH sudah memakai X25519 + AES-256-GCM sesuai 9router: `publicKey` = base64 SPKI 44-byte, `u` = `[12 nonce][32 eph pub][ct][16 GCM tag]`, key = SHA256(ECDH). Mode jaringan masih stub tanpa `OAUTH_XIAOMI_MIMO_BASE_URL`.
 - OIDC/SAML login.

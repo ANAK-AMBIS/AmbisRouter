@@ -133,7 +133,9 @@ version = "0.1.0"
 dependencies = [
  "ambis-contracts",
  "bytes",
+ "chrono",
  "futures-util",
+ "getrandom 0.2.17",
  "hmac 0.12.1",
  "reqwest 0.12.28",
  "serde",
@@ -148,6 +150,7 @@ name = "ambis-router"
 version = "0.1.0"
 dependencies = [
  "aes-gcm 0.10.3",
+ "ambis-engine",
  "ambis-shared",
  "async-trait",
  "axum",

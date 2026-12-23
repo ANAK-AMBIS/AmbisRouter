@@ -11,7 +11,8 @@ web/           dashboard Svelte 5 + Vite + TypeScript, build pakai npm → web/d
 crates/shared  tipe serde murni (dipakai server)
 src/app.rs     aplikasi Laravel Rust: siklus hidup server, middleware, /up
 src/           gateway /v1/*, CRUD /api/*, OAuth, dashboard tertanam (web/dist)
-crates/engine  registry provider, translator, executor (belum dipakai exe, lihat Tahap 2)
+src/chat.rs    pilih akun, pindah akun, catat pemakaian untuk endpoint chat
+crates/engine  registry provider, terjemahan format, pengiriman ke provider, proxy
 crates/db      penyimpanan SQLite (belum dipakai exe, lihat Tahap 3)
 ```
 
@@ -81,21 +82,28 @@ Buka `http://localhost:20128`. Password pertama ada di `docker compose logs`.
 - `ADMIN_PASSWORD` — Basic auth legacy untuk `/api/*`; kosong = auth mati (dev, bind localhost)
 - `JWT_SECRET` / `INITIAL_PASSWORD` — auth dashboard gaya 9router (cookie `auth_token`, bcrypt). Tanpa `INITIAL_PASSWORD`, password pertama dibuat acak
 - `LOCAL_API_KEY` — override auth; kosong = tabel `apiKeys` + `settings.requireApiKey`
-- `UPSTREAM_BASE_URL` — fallback kalau connection tanpa `baseUrl`; **harus termasuk `/v1`**
+- `UPSTREAM_BASE_URL` — dipakai semua koneksi yang tidak punya `baseUrl`, menggantikan alamat bawaan provider; **harus termasuk `/v1`**
+- `STREAM_FIRST_CHUNK_TIMEOUT_MS` / `STREAM_STALL_TIMEOUT_MS` — batas menunggu jawaban pertama (200 detik) dan jeda di tengah stream (360 detik)
+- `AMBIS_ALLOW_PRIVATE_UPSTREAMS` — `0` = tolak provider di localhost/LAN
 - `OAUTH_*_BASE_URL`, `OIDC_*`, `SAML_*`, `DEPLOY_*_BIN`, `UPDATE_BIN` — override endpoint/CLI native; tanpa env kebanyakan OAuth/deploy balas stub aman
 - `RUST_LOG` — default `info`
 
 ## Endpoint utama
 
 - `GET /up`, `GET /health`, `GET /stats` (perlu login)
-- `GET /v1/models`, `POST /v1/chat/completions` — auth API key
-- `/v1/{embeddings,images/generations,audio/*,search,systemone,web/fetch,messages,responses,videos/*}`
+- `POST /v1/chat/completions` (OpenAI), `/v1/messages` (Claude), `/v1/responses` (Codex) — semua format klien bisa memakai semua provider yang didukung, termasuk stream dan tool
+- `POST /v1/messages/count_tokens` — taksiran lokal, tidak menghubungi provider
+- `GET /v1/models`, `/v1/{embeddings,images/generations,audio/*,search,systemone,web/fetch,videos/*}`
 - `/api/{settings,connections,keys,combos,aliases,usage,proxy-pools,tags,provider-nodes,translator,mcp,pxpipe,cli-tools}`
 - `/api/oauth/*` — import, device, authorize, native, web, kiro social, minimax lease, mimo ECDH
 - `/api/auth/{oidc,saml}/*` — SSO login
 - `POST /api/import/9router`
 
-Usage ditulis ke `DATA_DIR/usage.jsonl`.
+Semua `/v1` memakai API key lewat `Authorization: Bearer`, `x-api-key`, atau `x-goog-api-key`. Model ditulis `provider/model`, nama alias, atau nama combo.
+
+Provider yang jalur chat-nya belum didukung menjawab 501: Antigravity, Kiro, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua provider `*-web`.
+
+Usage ditulis ke `DATA_DIR/usage.jsonl` saat jawaban selesai, dengan token dari provider. Kalau provider tidak melaporkannya, angkanya ditaksir. Klien yang memutus lebih dulu tercatat dengan status 499.
 
 ## Test
 
@@ -109,7 +117,7 @@ cd web && npm ci && npm run check && npm run test && npm run build
 
 ## Status
 
-Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **566 passed, 0 failed** (23 Desember 2026, Windows).
+Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **605 passed, 0 failed** (24 Desember 2026, Windows).
 
 Peringatan produksi:
 

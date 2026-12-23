@@ -18,7 +18,7 @@ use tokio::net::TcpListener;
 
 async fn upstream_chat() -> impl IntoResponse {
     let chunks = vec![
-        Ok::<_, std::convert::Infallible>(Bytes::from("data: {\"choices\":[]}\n\n")),
+        Ok::<_, std::convert::Infallible>(Bytes::from("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hai\"}}]}\n\n")),
         Ok::<_, std::convert::Infallible>(Bytes::from("data: [DONE]\n\n")),
     ];
     (

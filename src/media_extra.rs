@@ -1,13 +1,13 @@
 //! Port endpoint util/media dari 9router: search, systemone, web/fetch,
-//! messages/count_tokens, models/info. Lead: `nest("/v1", media_extra::router())`.
+//! models/info. Lead: `nest("/v1", media_extra::router())`.
 //!
 //! Asumsi: `upstream_base` sudah termasuk `/v1` (lihat README), jadi path proxy
-//! cukup `/search`, `/systemone`, `/web/fetch`, `/messages/count_tokens`.
+//! cukup `/search`, `/systemone`, `/web/fetch`.
 //! `/web/fetch` tidak pernah mengambil URL target secara langsung — URL hanya
 //! diteruskan ke upstream sebagai JSON.
 
 use crate::{
-    credentials, target_format, upstream_base, Components, Connection, Format, Snapshot,
+    credentials, outbound, target_format, upstream_base, Components, Connection, Format, Snapshot,
 };
 use ambis_shared::providers::{self, ModelPreset};
 use axum::{
@@ -30,7 +30,6 @@ pub fn router() -> Router<Arc<Components>> {
     Router::new()
         .route("/search", post(search))
         .route("/systemone", post(systemone))
-        .route("/messages/count_tokens", post(count_tokens))
         .route("/web/fetch", get(web_fetch).post(web_fetch))
         .route("/models/info", get(models_info))
 }
@@ -54,14 +53,6 @@ async fn systemone(
     body: Bytes,
 ) -> Response {
     proxy_json("/systemone", &state, &body, query.provider.as_deref()).await
-}
-
-async fn count_tokens(
-    State(state): State<Arc<Components>>,
-    Query(query): Query<ProviderQuery>,
-    body: Bytes,
-) -> Response {
-    proxy_json("/messages/count_tokens", &state, &body, query.provider.as_deref()).await
 }
 
 async fn proxy_json(
@@ -98,7 +89,6 @@ async fn proxy(
     if routes.is_empty() {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "no active connection");
     }
-    let client = reqwest::Client::new();
     let mut last_status = StatusCode::SERVICE_UNAVAILABLE;
 
     for provider in routes {
@@ -117,14 +107,8 @@ async fn proxy(
             "{}{path}",
             upstream_base(&snap, &provider, &conn).trim_end_matches('/')
         );
-        match client
-            .post(&url)
-            .header(CONTENT_TYPE, "application/json")
-            .headers(headers)
-            .json(&body)
-            .send()
-            .await
-        {
+        let request = outbound::client().post(&url).headers(headers).json(&body);
+        match outbound::send(&snap, &conn, request).await {
             Ok(res) => return copy_response(res).await,
             Err(_) => {
                 last_status = StatusCode::BAD_GATEWAY;

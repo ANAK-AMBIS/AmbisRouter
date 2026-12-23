@@ -1,5 +1,5 @@
-//! Proxy endpoint media OpenAI-compatible. Pattern `chat()`, tapi pakai reqwest
-//! langsung karena `state.executor` pathnya hardcode `/chat/completions`.
+//! Proxy endpoint media OpenAI-compatible. Body dan jawaban diteruskan
+//! apa adanya, tanpa terjemahan format.
 
 use axum::{
     body::{Body, Bytes},
@@ -13,11 +13,11 @@ use axum::{
     Json, Router,
 };
 use serde_json::{json, Value};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{
-    credentials, target_format, upstream_base, Components, Connection, Format, UsageEvent,
+    credentials, outbound, target_format, upstream_base, Components, Connection, Format, UsageEvent,
 };
 
 pub fn router() -> Router<Arc<Components>> {
@@ -27,11 +27,6 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/audio/speech", post(audio_speech))
         .route("/audio/transcriptions", post(audio_transcriptions))
         .route("/audio/voices", get(audio_voices))
-}
-
-fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(reqwest::Client::new)
 }
 
 fn error_response(status: StatusCode, message: &str) -> Response {
@@ -149,7 +144,7 @@ async fn proxy_media(
             Err(e) => return e,
         };
         let builder = match apply_auth(
-            client()
+            outbound::client()
                 .post(url)
                 .header(CONTENT_TYPE, content_type.clone()),
             &conn,
@@ -162,7 +157,7 @@ async fn proxy_media(
         let sent = if let Some(value) = json_value.as_mut() {
             value["model"] = json!(route.model);
             match serde_json::to_vec(value) {
-                Ok(payload) => builder.body(payload).send().await,
+                Ok(payload) => outbound::send(&snap, &conn, builder.body(payload)).await,
                 Err(_) => {
                     last_error = "invalid request body".into();
                     last_status = StatusCode::BAD_REQUEST;
@@ -170,7 +165,7 @@ async fn proxy_media(
                 }
             }
         } else {
-            builder.body(body.clone()).send().await
+            outbound::send(&snap, &conn, builder.body(body.clone())).await
         };
 
         match sent {
@@ -230,7 +225,7 @@ async fn audio_voices(State(state): State<Arc<Components>>, uri: Uri) -> Respons
         Err(e) => return e,
     };
     let builder = match apply_auth(
-        client().get(url),
+        outbound::client().get(url),
         &conn,
         target_format(&conn.provider, &conn),
     ) {
@@ -238,7 +233,7 @@ async fn audio_voices(State(state): State<Arc<Components>>, uri: Uri) -> Respons
         Err(e) => return e,
     };
 
-    match builder.send().await {
+    match outbound::send(&snap, &conn, builder).await {
         Ok(upstream) => {
             let status = upstream.status();
             record(&state, "", &conn.provider, &conn, status, started);
