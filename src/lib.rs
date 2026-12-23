@@ -22,7 +22,7 @@ pub use contracts::*;
 
 use axum::{
     body::{Body, Bytes},
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderMap, Request, StatusCode,
@@ -127,6 +127,15 @@ impl Components {
 pub fn router(components: Components) -> Router {
     let state = Arc::new(components);
 
+    // Default axum 2 MB terlalu kecil: chat dengan konteks panjang, gambar/
+    // attachment base64, dan batch embedding gampang lewat batas itu (413).
+    // Bisa diatur lewat MAX_BODY_BYTES kalau perlu lebih ketat/longgar.
+    let max_body_bytes = std::env::var("MAX_BODY_BYTES")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(128 * 1024 * 1024);
+
     let v1 = Router::new()
         .route("/models", get(models))
         .route("/chat/completions", post(chat))
@@ -134,9 +143,11 @@ pub fn router(components: Components) -> Router {
         .merge(media_extra::router())
         .merge(media_native::router())
         .merge(media_video::router())
+        .layer(DefaultBodyLimit::max(max_body_bytes))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth));
 
     let api = admin_api::router()
+        .layer(DefaultBodyLimit::max(max_body_bytes))
         .layer(middleware::from_fn(admin_auth::require_admin))
         .layer(middleware::from_fn(dashboard_auth::require_dashboard_auth));
 
@@ -290,6 +301,11 @@ async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
                 ids.push(format!("{}/{}", conn.provider, model));
             }
         }
+        // Katalog bawaan provider: koneksi yang cuma berisi apiKey/oauth (tanpa
+        // field model/models) tetap menampilkan model dari registry.
+        for preset in ambis_shared::providers::models_for(&conn.provider) {
+            ids.push(format!("{}/{}", conn.provider, preset.id));
+        }
         if let Some(url) = models_catalog_url(&conn.provider) {
             ids.extend(
                 upstream_model_ids(&url, conn.string("apiKey").as_deref()).await,
@@ -433,6 +449,8 @@ pub(crate) fn target_format(provider: &str, conn: &Connection) -> Format {
 }
 
 pub(crate) fn upstream_base(snap: &Snapshot, provider: &str, conn: &Connection) -> String {
+    // HttpExecutor menambah `/chat/completions` (atau `/responses`) sendiri, jadi
+    // base harus TANPA suffix endpoint — dari sumber 9router maupun katalog.
     let raw = conn
         .string("baseUrl")
         .or_else(|| conn.string("base_url"))
@@ -443,9 +461,8 @@ pub(crate) fn upstream_base(snap: &Snapshot, provider: &str, conn: &Connection) 
                 .and_then(|n| n.base_url.clone())
         })
         .or_else(|| std::env::var("UPSTREAM_BASE_URL").ok())
+        .or_else(|| ambis_shared::providers::get(provider).map(|p| p.base_url.to_owned()))
         .unwrap_or_else(|| "http://127.0.0.1:20128".into());
-    // ponytail: 9router menyimpan baseUrl dengan suffix endpoint; executor dan
-    // endpoint media menambah path sendiri. Upgrade: normalisasi saat import.
     for suffix in ["/chat/completions", "/responses"] {
         if let Some(stripped) = raw.strip_suffix(suffix) {
             return stripped.trim_end_matches('/').to_owned();

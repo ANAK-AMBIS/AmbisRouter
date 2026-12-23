@@ -1,6 +1,7 @@
 //! Endpoint OAuth/import 9router. Lead yang mendaftarkan submodule.
 
 pub mod authorize;
+pub mod codebuddy;
 pub mod codex;
 pub mod common;
 pub mod device;
@@ -21,6 +22,7 @@ pub fn router() -> Router<Arc<Components>> {
     Router::new()
         .route("/health", get(common_health))
         .merge(authorize::router())
+        .merge(codebuddy::router())
         .merge(codex::router())
         .merge(device::router())
         .merge(imports::router())

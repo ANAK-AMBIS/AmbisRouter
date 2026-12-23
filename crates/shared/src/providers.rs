@@ -1876,6 +1876,22 @@ pub static PRESETS: &[ProviderPreset] = &[
         has_free: false,
         priority: 48,
     },
+    // Hand-added, bukan dari 9router registry: backend sama dengan codebuddy-intl,
+    // hanya domain gateway-nya beda (workbuddy.ai). Dipertahankan saat regenerate
+    // lewat CUSTOM_PRESETS di scripts/gen-provider-catalog.mjs.
+    ProviderPreset {
+        id: "workbuddy",
+        name: "WorkBuddy",
+        alias: "wbai",
+        category: "oauth",
+        auth_type: "apikey",
+        auth_modes: &["oauth", "apikey"],
+        base_url: "https://www.workbuddy.ai/v2/chat/completions",
+        service_kinds: &[],
+        hidden: false,
+        has_free: false,
+        priority: 90,
+    },
 ];
 
 /// Semua provider yang ditampilkan 9router di halaman Add provider.
@@ -3398,6 +3414,23 @@ pub static PROVIDER_MODELS: &[(&'static str, &'static [ModelPreset])] = &[
     ("nace", &[
         ModelPreset { id: "drex-max", name: "Drex Max", kind: "systemone" },
         ModelPreset { id: "drex-v2.0", name: "Drex 2.0", kind: "systemone" },
+    ]),
+    ("wbai", &[
+        ModelPreset { id: "glm-5.2", name: "GLM-5.2", kind: "" },
+        ModelPreset { id: "glm-5.1", name: "GLM-5.1", kind: "" },
+        ModelPreset { id: "glm-5.0", name: "GLM-5.0", kind: "" },
+        ModelPreset { id: "glm-5.0-turbo", name: "GLM-5.0-Turbo", kind: "" },
+        ModelPreset { id: "glm-5v-turbo", name: "GLM-5v-Turbo", kind: "" },
+        ModelPreset { id: "glm-4.7", name: "GLM-4.7", kind: "" },
+        ModelPreset { id: "minimax-m3", name: "MiniMax-M3", kind: "" },
+        ModelPreset { id: "minimax-m2.7", name: "MiniMax-M2.7", kind: "" },
+        ModelPreset { id: "kimi-k2.7", name: "Kimi-K2.7-Code", kind: "" },
+        ModelPreset { id: "kimi-k2.6", name: "Kimi-K2.6", kind: "" },
+        ModelPreset { id: "kimi-k2.5", name: "Kimi-K2.5", kind: "" },
+        ModelPreset { id: "hy3-preview", name: "Hy3 Preview", kind: "" },
+        ModelPreset { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", kind: "" },
+        ModelPreset { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", kind: "" },
+        ModelPreset { id: "deepseek-v3-2-volc", name: "DeepSeek-V3.2", kind: "" },
     ]),
 ];
 

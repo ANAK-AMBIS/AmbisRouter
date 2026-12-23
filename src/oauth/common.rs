@@ -86,6 +86,35 @@ pub fn psd_mut(data: &mut Value) -> &mut Map<String, Value> {
         .expect("providerSpecificData object")
 }
 
+#[cfg(test)]
+mod psd_tests {
+    use super::psd_mut;
+    use serde_json::json;
+
+    /// `psd_mut` harus menyisipkan providerSpecificData TANPA menghapus isi
+    /// `data` yang sudah ada (token, expiry, dsb).
+    #[test]
+    fn psd_mut_preserves_existing_fields() {
+        let mut data = json!({ "accessToken": "tok", "expiresIn": 3600 });
+        psd_mut(&mut data).insert("email".into(), json!("u@example.com"));
+        assert_eq!(data["accessToken"], json!("tok"));
+        assert_eq!(data["expiresIn"], json!(3600));
+        assert_eq!(
+            data["providerSpecificData"]["email"],
+            json!("u@example.com")
+        );
+    }
+
+    /// Menimpa providerSpecificData yang bukan object (mis. string/null).
+    #[test]
+    fn psd_mut_replaces_non_object() {
+        let mut data = json!({ "a": 1, "providerSpecificData": "rusak" });
+        psd_mut(&mut data).insert("k".into(), json!("v"));
+        assert_eq!(data["a"], json!(1));
+        assert_eq!(data["providerSpecificData"]["k"], json!("v"));
+    }
+}
+
 pub fn connection(
     provider: &str,
     auth_type: &str,
