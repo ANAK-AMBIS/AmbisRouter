@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import Dropdown from '../components/Dropdown.svelte';
   import { data, mutate, ui } from '../lib/stores';
+  import { api } from '../lib/api';
   import { segment } from '../lib/utils';
 
   let formOpen = $state(false);
@@ -8,6 +11,59 @@
   let kind = $state('');
   let modelsText = $state('');
   let saving = $state(false);
+  let available = $state<{ id: string; provider: string }[]>([]);
+  let pickerError = $state('');
+
+  const pickerOptions = $derived(
+    available.map((m) => ({ value: m.id, label: m.id, group: m.provider })),
+  );
+
+  onMount(() => {
+    (async () => {
+      try {
+        const result = await api.plainGet('v1/models');
+        const list = Array.isArray(result?.data)
+          ? result.data
+              .map((item: any) => {
+                const id = item?.id ? String(item.id) : '';
+                if (!id) return null;
+                const slash = id.indexOf('/');
+                return { id, provider: slash > 0 ? id.slice(0, slash) : 'lain' };
+              })
+              .filter(Boolean)
+          : [];
+        available = list;
+      } catch {
+        pickerError = 'Gagal memuat daftar model.';
+      }
+    })();
+  });
+
+  function pickModel(id: string) {
+    if (!id) return;
+    const list = modelsText
+      .split(',')
+      .map((m) => m.trim())
+      .filter(Boolean);
+    if (!list.includes(id)) list.push(id);
+    modelsText = list.join(', ');
+  }
+
+  function removeModel(id: string) {
+    modelsText = modelsText
+      .split(',')
+      .map((m) => m.trim())
+      .filter(Boolean)
+      .filter((m) => m !== id)
+      .join(', ');
+  }
+
+  const modelChips = $derived(
+    modelsText
+      .split(',')
+      .map((m) => m.trim())
+      .filter(Boolean),
+  );
 
   const combos = $derived(
     $data.combos.filter((c) => {
@@ -119,7 +175,25 @@
     <label class="field"><span>Kind</span><input placeholder="llm" bind:value={kind} /></label>
     <label class="field field-wide">
       <span>Models (pisah koma)</span>
+      <div class="combo-picker">
+        <Dropdown
+          options={pickerOptions}
+          onselect={pickModel}
+          placeholder={pickerError || '— tambah dari model tersedia —'}
+        />
+      </div>
+      {#if modelChips.length}
+        <div class="chips">
+          {#each modelChips as m (m)}
+            <span class="chip">
+              {m}
+              <button type="button" class="chip-x" aria-label="Hapus {m}" onclick={() => removeModel(m)}>×</button>
+            </span>
+          {/each}
+        </div>
+      {/if}
       <textarea rows="3" placeholder="openai/gpt-4o, anthropic/claude-sonnet" bind:value={modelsText}></textarea>
+      <span class="hint">Pilih dari dropdown untuk mengisi model yang sudah tersedia; atau ketik manual.</span>
     </label>
     <div class="form-actions">
       <button class="btn btn-ghost" type="button" onclick={closeForm}>Batal</button>

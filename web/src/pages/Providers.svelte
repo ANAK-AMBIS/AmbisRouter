@@ -15,6 +15,9 @@
   ];
 
   const presets = $derived(visiblePresets().slice().sort((a, b) => a.name.localeCompare(b.name)));
+  // Provider dengan tombol "Login dengan OAuth" di halaman detailnya
+  // (backend: src/oauth/codebuddy.rs).
+  const oauthReady = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn'];
   const options = $derived(
     categories.flatMap((cat) =>
       presets
@@ -155,6 +158,9 @@
                 <div class="p-meta">
                   <span class={`badge ${cat.badge}`}>{cat.label}</span>
                   <span class="badge badge-count">{count} koneksi</span>
+                  {#if oauthReady.includes(p.id)}
+                    <span class="badge badge-oauth">Login OAuth</span>
+                  {/if}
                 </div>
               </div>
               <button

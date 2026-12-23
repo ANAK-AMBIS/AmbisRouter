@@ -37,6 +37,23 @@
     keyName = '';
   }
 
+  let generated = $state<string>('');
+  async function generateKey() {
+    generated = '';
+    try {
+      const result = await mutate('post', '/keys/generate', { name: keyName || undefined });
+      generated = result?.key ?? '';
+      keyValue = '';
+      keyName = '';
+    } catch {
+      // mutate surfaces the failure through $ui.error
+    }
+  }
+
+  function copyKey() {
+    navigator.clipboard?.writeText(generated).catch(() => {});
+  }
+
   async function removeKey(id: string) {
     try {
       await mutate('del', `/keys/${segment(id)}`);
@@ -97,8 +114,15 @@
         <input placeholder="sk-..." bind:value={keyValue} />
       </label>
       <div class="form-actions">
+        <button class="btn btn-ghost" type="button" onclick={generateKey}>⚡ Generate key</button>
         <button class="btn btn-primary" type="submit">Tambah key</button>
       </div>
+      {#if generated}
+        <p class="hint mono generated-key">
+          <button type="button" class="chip-x" title="Salin" onclick={copyKey}>⧉</button>
+          {generated}
+        </p>
+      {/if}
     </form>
   </div>
 </div>

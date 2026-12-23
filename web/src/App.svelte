@@ -10,6 +10,7 @@
   import Usage from './pages/Usage.svelte';
   import Playground from './pages/Playground.svelte';
   import Settings from './pages/Settings.svelte';
+  import ConsoleLog from './pages/ConsoleLog.svelte';
   import { checkAuth, data, loadAll, login, session, ui } from './lib/stores';
 
   const placeholders = [
@@ -129,6 +130,8 @@
             <Combos />
           {:else if $ui.activeTab === 3}
             <Usage />
+          {:else if $ui.activeTab === 10}
+            <ConsoleLog />
           {:else if $ui.activeTab === 12}
             <Settings />
           {:else if $ui.activeTab === 13}

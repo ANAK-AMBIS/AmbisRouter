@@ -1877,6 +1877,19 @@ export const PRESETS: ProviderPreset[] = [
     has_free: false,
     priority: 48,
   },
+  {
+    id: "workbuddy",
+    name: "WorkBuddy",
+    alias: "wbai",
+    category: "oauth",
+    auth_type: "apikey",
+    auth_modes: ["oauth", "apikey"],
+    base_url: "https://www.workbuddy.ai/v2/chat/completions",
+    service_kinds: [],
+    hidden: false,
+    has_free: false,
+    priority: 90,
+  },
 ];
 
 export const PROVIDER_MODELS: Record<string, ModelPreset[]> = {
@@ -3382,6 +3395,23 @@ export const PROVIDER_MODELS: Record<string, ModelPreset[]> = {
   "nace": [
     { id: "drex-max", name: "Drex Max", kind: "systemone" },
     { id: "drex-v2.0", name: "Drex 2.0", kind: "systemone" },
+  ],
+  "wbai": [
+    { id: "glm-5.2", name: "GLM-5.2", kind: "" },
+    { id: "glm-5.1", name: "GLM-5.1", kind: "" },
+    { id: "glm-5.0", name: "GLM-5.0", kind: "" },
+    { id: "glm-5.0-turbo", name: "GLM-5.0-Turbo", kind: "" },
+    { id: "glm-5v-turbo", name: "GLM-5v-Turbo", kind: "" },
+    { id: "glm-4.7", name: "GLM-4.7", kind: "" },
+    { id: "minimax-m3", name: "MiniMax-M3", kind: "" },
+    { id: "minimax-m2.7", name: "MiniMax-M2.7", kind: "" },
+    { id: "kimi-k2.7", name: "Kimi-K2.7-Code", kind: "" },
+    { id: "kimi-k2.6", name: "Kimi-K2.6", kind: "" },
+    { id: "kimi-k2.5", name: "Kimi-K2.5", kind: "" },
+    { id: "hy3-preview", name: "Hy3 Preview", kind: "" },
+    { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", kind: "" },
+    { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", kind: "" },
+    { id: "deepseek-v3-2-volc", name: "DeepSeek-V3.2", kind: "" },
   ],
 };
 
