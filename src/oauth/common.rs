@@ -151,39 +151,10 @@ pub fn upsert(state: &Arc<Components>, conn: Connection) -> Result<(), ApiError>
     Ok(())
 }
 
-const SECRETS: &[&str] = &[
-    "apiKey",
-    "accessToken",
-    "refreshToken",
-    "idToken",
-    "cookie",
-    "mimoPassToken",
-    "clientSecret",
-    "password",
-];
-
-fn scrub(value: &mut Value) {
-    match value {
-        Value::Object(obj) => {
-            for key in SECRETS {
-                obj.remove(*key);
-            }
-            for nested in obj.values_mut() {
-                scrub(nested);
-            }
-        }
-        Value::Array(items) => {
-            for nested in items {
-                scrub(nested);
-            }
-        }
-        _ => {}
-    }
-}
-
+/// Bentuk koneksi untuk respons: tanpa kredensial sama sekali.
 pub fn safe(conn: &Connection) -> Value {
     let mut value = serde_json::to_value(conn).unwrap_or_else(|_| json!({}));
-    scrub(&mut value);
+    value = crate::secrets::scrub(&value);
     if let Some(obj) = value.as_object_mut() {
         obj.insert("authType".into(), json!(conn.auth_type));
         obj.insert("isActive".into(), json!(conn.is_active));

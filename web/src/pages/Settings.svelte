@@ -23,7 +23,7 @@
   // Stored settings arrive after mount; mirror them into the form whenever they change.
   $effect(() => {
     const settings = $data.settings;
-    requireApiKey = Boolean(settings.requireApiKey ?? settings.require_api_key ?? false);
+    requireApiKey = Boolean(settings.requireApiKey ?? settings.require_api_key ?? true);
     comboStrategy = asString(settings.comboStrategy ?? settings.combo_strategy ?? 'fallback');
     comboStickyRoundRobinLimit = Number(settings.comboStickyRoundRobinLimit ?? 0);
   });

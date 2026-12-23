@@ -135,15 +135,39 @@ impl IntoResponse for ApiError {
 
 pub type ApiResult = Result<Json<serde_json::Value>, ApiError>;
 
+fn home_dir() -> PathBuf {
+    std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .map_or_else(|_| PathBuf::from("."), PathBuf::from)
+}
+
+/// Folder aplikasi milik pengguna: `%APPDATA%\<windows>` atau `~/<unix>`.
+fn app_dir(windows: &str, unix: &str) -> PathBuf {
+    match std::env::var("APPDATA").ok().filter(|dir| cfg!(windows) && !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir).join(windows),
+        None => home_dir().join(unix),
+    }
+}
+
+/// `DATA_DIR`, lalu `~/.9router` kalau versi lama AmbisRouter sudah menyimpan config di sana,
+/// lalu folder sendiri. Data milik 9router tidak pernah dipakai bersama.
 pub fn data_dir() -> PathBuf {
-    std::env::var("DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("USERPROFILE")
-                .or_else(|_| std::env::var("HOME"))
-                .unwrap_or_else(|_| ".".into());
-            PathBuf::from(home).join(".9router")
-        })
+    if let Some(dir) = std::env::var("DATA_DIR").ok().filter(|dir| !dir.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let old = home_dir().join(".9router");
+    if old.join("ambis-config.json").is_file() {
+        return old;
+    }
+    app_dir("AmbisRouter", ".ambis-router")
+}
+
+/// Database 9router untuk impor: di `DATA_DIR`, atau di tempat 9router biasa menyimpannya.
+pub fn reference_database() -> Option<PathBuf> {
+    [data_dir(), app_dir("9router", ".9router"), home_dir().join(".9router")]
+        .into_iter()
+        .map(|dir| dir.join("db").join("data.sqlite"))
+        .find(|path| path.is_file())
 }
 
 pub type Shared<T> = Arc<T>;

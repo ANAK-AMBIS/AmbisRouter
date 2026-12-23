@@ -1,11 +1,14 @@
 pub mod account;
 pub mod admin_api;
 pub mod admin_auth;
+pub mod app;
 pub mod combo;
 pub mod config;
 pub mod config_store;
 pub mod contracts;
+pub mod dashboard;
 pub mod dashboard_auth;
+pub mod local_guard;
 pub mod media;
 pub mod media_extra;
 pub mod media_native;
@@ -14,6 +17,8 @@ pub mod model;
 pub mod oauth;
 pub mod provider;
 pub mod response;
+pub mod secrets;
+pub mod setup;
 pub mod store;
 pub mod translator;
 pub mod usage;
@@ -35,7 +40,6 @@ use axum::{
 use futures_util::{stream, Stream, StreamExt};
 use serde_json::json;
 use std::path::PathBuf;
-use tower_http::services::{ServeDir, ServeFile};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -146,24 +150,23 @@ pub fn router(components: Components) -> Router {
         .layer(DefaultBodyLimit::max(max_body_bytes))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth));
 
+    let require_login =
+        middleware::from_fn_with_state(state.clone(), dashboard_auth::require_dashboard_auth);
     let api = admin_api::router()
         .layer(DefaultBodyLimit::max(max_body_bytes))
         .layer(middleware::from_fn(admin_auth::require_admin))
-        .layer(middleware::from_fn(dashboard_auth::require_dashboard_auth));
+        .layer(require_login.clone());
 
-    let web_dir = std::env::var("WEB_DIST")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/dist")
-        });
-    let index = web_dir.join("index.html");
-
-    Router::new()
+    let router = Router::new()
         .route("/health", get(health))
-        .route("/stats", get(stats))
+        .route("/stats", get(stats).layer(require_login))
         .nest("/v1", v1)
-        .nest("/api", api)
-        .fallback_service(ServeDir::new(&web_dir).fallback(ServeFile::new(index)))
+        .nest("/api", api);
+
+    // `Host`/`Origin` diperiksa paling awal, sebelum login maupun API key.
+    let allowed = Arc::new(local_guard::AllowedHosts::from_env());
+    dashboard::with_dashboard(router)
+        .layer(middleware::from_fn_with_state(allowed, local_guard::require_local))
         .with_state(state)
 }
 
@@ -172,11 +175,13 @@ async fn require_auth(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    let provided = req
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
+    // SDK OpenAI mengirim Bearer; SDK Anthropic dan Gemini memakai header sendiri.
+    let headers = req.headers();
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let provided = header(AUTHORIZATION.as_str())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .or_else(|| header("x-api-key"))
+        .or_else(|| header("x-goog-api-key"));
 
     let allowed = if let Ok(env_key) = std::env::var("LOCAL_API_KEY") {
         if !env_key.is_empty() {

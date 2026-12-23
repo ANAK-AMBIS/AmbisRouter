@@ -71,6 +71,21 @@ async fn create_patch_delete_round_trip_and_404() {
     let id = created["id"].as_str().unwrap().to_owned();
     assert!(id.starts_with("conn-"));
     assert_eq!(created["provider"], "openai");
+    assert_eq!(created["data"]["apiKey"], "••••");
+
+    // Nilai tersamar yang dikirim balik tidak menimpa kredensial asli.
+    client
+        .patch(format!("{base}/api/connections/{id}"))
+        .json(&json!({ "data": created["data"] }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert_eq!(
+        store.load().unwrap().connections[0].string("apiKey").as_deref(),
+        Some("sk-test")
+    );
 
     let listed: Value = client
         .get(format!("{base}/api/connections"))

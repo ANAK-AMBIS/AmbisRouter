@@ -46,6 +46,10 @@ async fn key_create_list_delete_round_trip() {
     let listed = keys::list(State(state.clone())).await.unwrap();
     assert_eq!(listed.0.as_array().unwrap().len(), 1);
     assert_eq!(listed.0[0]["id"], json!(id));
+    // Daftar menyamarkan kunci; nilai utuh hanya lewat reveal.
+    assert_eq!(listed.0[0]["key"], json!("••••"));
+    let revealed = keys::reveal(State(state.clone()), Path(id.clone())).await.unwrap();
+    assert_eq!(revealed.0, json!({ "key": "secret-1" }));
 
     let deleted = keys::delete(State(state.clone()), Path(id.clone()))
         .await

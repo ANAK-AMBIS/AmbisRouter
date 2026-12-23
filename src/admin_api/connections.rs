@@ -1,3 +1,4 @@
+use crate::secrets::{mask_secrets, unmask};
 use crate::{ApiError, ApiResult, Components, Connection};
 use axum::extract::{Path, State};
 use axum::Json;
@@ -21,7 +22,13 @@ fn ok_json<T: serde::Serialize>(value: &T) -> ApiResult {
     Ok(Json(as_value(value)?))
 }
 
-fn parse_connection(mut body: Value) -> Result<Connection, ApiError> {
+/// Dashboard cukup tahu kredensialnya ada; nilai utuh tidak pernah dikirim balik.
+fn masked(conn: &Connection) -> Connection {
+    Connection { data: mask_secrets(&conn.data), ..conn.clone() }
+}
+
+fn parse_connection(body: Value) -> Result<Connection, ApiError> {
+    let mut body = unmask(&body, &Value::Null);
     let Some(obj) = body.as_object_mut() else {
         return Err(ApiError::bad("connection must be an object"));
     };
@@ -44,7 +51,7 @@ fn parse_connection(mut body: Value) -> Result<Connection, ApiError> {
 
 pub async fn list(State(state): State<Arc<Components>>) -> ApiResult {
     let snap = state.loader.snapshot();
-    ok_json(&snap.connections)
+    ok_json(&snap.connections.iter().map(masked).collect::<Vec<_>>())
 }
 
 pub async fn create(
@@ -56,7 +63,7 @@ pub async fn create(
     snap.connections.push(conn.clone());
     state.config.save(&snap)?;
     state.loader.invalidate();
-    ok_json(&conn)
+    ok_json(&masked(&conn))
 }
 
 pub async fn update(
@@ -86,7 +93,9 @@ pub async fn update(
             "isActive" => "is_active",
             _ => key.as_str(),
         };
-        map.insert(canonical.to_owned(), value.clone());
+        // Nilai tersamar yang dikirim balik oleh dashboard berarti "tidak berubah".
+        let value = unmask(value, map.get(canonical).unwrap_or(&Value::Null));
+        map.insert(canonical.to_owned(), value);
     }
     map.insert("id".into(), Value::String(id));
 
@@ -98,7 +107,7 @@ pub async fn update(
     snap.connections[pos] = conn.clone();
     state.config.save(&snap)?;
     state.loader.invalidate();
-    ok_json(&conn)
+    ok_json(&masked(&conn))
 }
 
 pub async fn delete(

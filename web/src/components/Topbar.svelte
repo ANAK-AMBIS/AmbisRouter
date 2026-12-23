@@ -21,6 +21,6 @@
       <span class="search-glyph">⌕</span>
       <input placeholder="Cari key, provider, combo, usage…" bind:value={$ui.query} />
     </label>
-    <span class="pill mono">http://localhost:20128/v1</span>
+    <span class="pill mono">{window.location.origin}/v1</span>
   </div>
 </header>

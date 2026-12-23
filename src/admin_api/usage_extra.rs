@@ -229,7 +229,11 @@ fn stats_value(snap: &Snapshot, period: Option<&str>, runtime: &[Value]) -> Valu
         bump(&mut by_provider, provider, tokens, cost);
         bump(&mut by_model, model, tokens, cost);
         bump(&mut by_account, account, tokens, cost);
-        bump(&mut by_api_key, api_key, tokens, cost);
+        let api_key = match api_key {
+            "unknown" => api_key.to_owned(),
+            key => crate::secrets::mask(key),
+        };
+        bump(&mut by_api_key, &api_key, tokens, cost);
         bump(&mut by_endpoint, endpoint, tokens, cost);
 
         let status = count_val(row, &["status"]);
@@ -346,7 +350,7 @@ pub async fn logs(State(state): State<Arc<Components>>) -> Response {
                 str_val(row, &["provider"], "").to_uppercase(),
                 str_val(
                     row,
-                    &["account", "connectionId", "connection_id", "apiKey"],
+                    &["account", "connectionId", "connection_id"],
                     ""
                 ),
                 count_val(row, &["promptTokens", "prompt_tokens"]),
@@ -434,7 +438,7 @@ pub async fn request_details(
         .skip(start)
         .take(page_size)
         .map(|row| {
-            let mut detail = row.clone();
+            let mut detail = crate::secrets::mask_secrets(row);
             if let Some(obj) = detail.as_object_mut() {
                 for field in ["request", "providerRequest", "providerResponse", "response"] {
                     if obj.contains_key(field) {

@@ -77,7 +77,7 @@ async fn settings_get_patch_and_require_login() {
             "requireApiKey": false,
             "password": "should-be-discarded",
             "mitmSudoEncrypted": "also-discarded",
-            "currentPassword": "old",
+            "currentPassword": "hash-dari-db",
             "newPassword": "new-secret",
         }))
         .send()
@@ -88,8 +88,15 @@ async fn settings_get_patch_and_require_login() {
         .unwrap();
     assert_eq!(patched["requireApiKey"], json!(false));
     assert_eq!(patched["hasPassword"], json!(true));
-    // patch `password` dibuang; hanya marker dari `newPassword` yang tersisa.
-    assert_eq!(patched["password"], json!(true));
+    // Password tersimpan sebagai hash dan tidak pernah ikut di respons.
+    assert!(patched.get("password").is_none());
+    let wrong = client
+        .patch(format!("{base}/settings"))
+        .json(&json!({ "currentPassword": "salah", "newPassword": "x" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
     assert!(patched.get("mitmSudoEncrypted").is_none());
 
     let require: Value = client

@@ -31,15 +31,25 @@ impl JsonConfigStore {
 
     fn write_atomic(&self, snap: &Snapshot) -> Result<(), BridgeError> {
         let _guard = self.writer.lock().unwrap_or_else(|e| e.into_inner());
-        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty());
-        if let Some(parent) = parent {
-            fs::create_dir_all(parent)?;
-        }
         let tmp = temp_path(&self.path);
-        fs::write(&tmp, serde_json::to_string_pretty(snap)?)?;
+        write_private(&tmp, serde_json::to_string_pretty(snap)?.as_bytes())?;
         fs::rename(&tmp, &self.path)?;
         Ok(())
     }
+}
+
+/// Tulis file berisi kredensial. Di Unix hanya pemiliknya yang bisa membaca; di Windows folder
+/// profil pengguna sudah tertutup untuk akun lain.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 fn temp_path(path: &Path) -> PathBuf {

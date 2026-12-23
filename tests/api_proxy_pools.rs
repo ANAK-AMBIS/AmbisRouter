@@ -149,7 +149,20 @@ async fn create_applies_defaults_and_rejects_invalid_without_leaking_secret() {
     let created: Value = created.json().await.unwrap();
     let entry = &created["proxyPool"];
     assert_eq!(entry["name"], "primary");
-    assert_eq!(entry["proxyUrl"], "http://user:pass@proxy.example:8080");
+    // Respons tersamar, yang tersimpan utuh, dan nilai tersamar yang dikirim balik diabaikan.
+    assert_eq!(entry["proxyUrl"], "http://••••@proxy.example:8080");
+    client
+        .put(format!("{base}/proxy-pools/{}", entry["id"].as_str().unwrap()))
+        .json(&json!({ "proxyUrl": entry["proxyUrl"] }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert_eq!(
+        store.load().unwrap().proxy_pools[0]["proxyUrl"],
+        "http://user:pass@proxy.example:8080"
+    );
     assert_eq!(entry["type"], "http");
     assert_eq!(entry["noProxy"], "");
     assert_eq!(entry["isActive"], true);

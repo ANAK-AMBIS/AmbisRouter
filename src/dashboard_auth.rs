@@ -1,5 +1,5 @@
 //! Auth dashboard gaya 9router: password + JWT (HS256) dalam cookie `auth_token`.
-//! Modul ini opsional: `admin_auth::require_admin` (Basic) tetap boleh jalan duluan.
+//! `admin_auth::require_admin` (Basic, lewat `ADMIN_PASSWORD`) tetap boleh jalan duluan.
 
 use axum::{
     body::Body,
@@ -16,19 +16,24 @@ use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use crate::{ApiError, Components, Snapshot};
+use crate::{ApiError, BridgeError, Components, Snapshot};
 
 const TOKEN_COOKIE: &str = "auth_token";
 const TOKEN_TTL: i64 = 86_400;
-const DEFAULT_PASSWORD: &str = "123456";
+/// Setelah sekian kali gagal berturut-turut, login ditutup sebentar.
+const MAX_FAILED_LOGINS: u32 = 5;
+const LOGIN_LOCK: Duration = Duration::from_secs(60);
 const BCRYPT_COST: u32 = 10;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Secret JWT: env `JWT_SECRET`, lalu file `<data_dir()>/jwt-secret`, lalu buat baru.
+/// Secret JWT: env `JWT_SECRET`, lalu file `<data_dir()>/session-secret`, lalu buat baru.
+///
+/// File lama `jwt-secret` sengaja tidak dibaca: di Windows isinya dulu diturunkan dari jam dan
+/// PID, jadi bisa ditebak.
 pub fn jwt_secret() -> Vec<u8> {
     if let Ok(value) = std::env::var("JWT_SECRET") {
         if !value.is_empty() {
@@ -36,7 +41,7 @@ pub fn jwt_secret() -> Vec<u8> {
         }
     }
 
-    let path = crate::data_dir().join("jwt-secret");
+    let path = crate::data_dir().join("session-secret");
     if let Ok(bytes) = std::fs::read(&path) {
         // File urandom berisi byte biner; jangan trim. Format teks (env-style) boleh trim.
         if bytes.len() == 32 {
@@ -55,58 +60,12 @@ pub fn jwt_secret() -> Vec<u8> {
         }
     }
 
-    let secret = generate_secret();
-    persist_secret(&path, &secret);
+    let mut secret = vec![0u8; 32];
+    getrandom::getrandom(&mut secret).expect("RNG sistem operasi tersedia");
+    if let Err(err) = crate::config_store::write_private(&path, &secret) {
+        tracing::error!(%err, path = %path.display(), "secret sesi gagal disimpan; login tidak akan bertahan");
+    }
     secret
-}
-
-fn generate_secret() -> Vec<u8> {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-            let mut bytes = [0u8; 32];
-            if file.read_exact(&mut bytes).is_ok() {
-                return bytes.to_vec();
-            }
-        }
-    }
-    // ponytail: std tidak punya CSPRNG di Windows; fallback time+PID+counter via SHA-256.
-    // Tidak kriptografis kuat. Ganti ke `getrandom` / BCryptGenRandom bila perlu entropy asli.
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let mut hasher = Sha256::new();
-    hasher.update(nanos.to_be_bytes());
-    hasher.update(std::process::id().to_be_bytes());
-    hasher.update(n.to_be_bytes());
-    hasher.update((&COUNTER as *const _ as usize).to_be_bytes());
-    hasher.finalize().to_vec()
-}
-
-fn persist_secret(path: &Path, secret: &[u8]) {
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-        {
-            let _ = file.write_all(secret);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = std::fs::write(path, secret);
 }
 
 /// Tanda tangan HS256: base64url(header).base64url(claims).base64url(HMAC-SHA256).
@@ -189,53 +148,71 @@ fn stored_password(snap: &Snapshot) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-fn default_password() -> String {
-    std::env::var("INITIAL_PASSWORD")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_PASSWORD.into())
-}
-
-fn password_material(snap: &Snapshot) -> String {
+/// Password tersimpan, atau `INITIAL_PASSWORD`. Tidak ada password bawaan: tanpa keduanya
+/// tidak ada yang bisa login (`setup::ensure_access` selalu membuatnya saat start).
+fn password_material(snap: &Snapshot) -> Option<String> {
     stored_password(snap)
         .map(str::to_owned)
-        .unwrap_or_else(default_password)
+        .or_else(|| std::env::var("INITIAL_PASSWORD").ok().filter(|s| !s.is_empty()))
+}
+
+/// Nilai klaim `pwd` di JWT: sesi lama mati begitu password diganti.
+pub(crate) fn session_fingerprint(snap: &Snapshot) -> String {
+    fingerprint(&password_material(snap).unwrap_or_default())
+}
+
+pub(crate) fn password_is(password: &str, snap: &Snapshot) -> bool {
+    password_material(snap).is_some_and(|material| password_matches(password, &material))
+}
+
+pub(crate) fn hash_password(password: &str) -> Result<String, BridgeError> {
+    bcrypt::hash(password, BCRYPT_COST).map_err(|e| BridgeError::Config(format!("password: {e}")))
+}
+
+/// (jumlah gagal berturut-turut, waktu gagal terakhir). Global karena penggunanya satu orang.
+static FAILED_LOGINS: Mutex<(u32, Option<Instant>)> = Mutex::new((0, None));
+
+fn login_locked() -> bool {
+    let failed = FAILED_LOGINS.lock().unwrap_or_else(|e| e.into_inner());
+    failed.0 >= MAX_FAILED_LOGINS && failed.1.is_some_and(|at| at.elapsed() < LOGIN_LOCK)
+}
+
+fn record_login(ok: bool) {
+    let mut failed = FAILED_LOGINS.lock().unwrap_or_else(|e| e.into_inner());
+    if ok {
+        *failed = (0, None);
+        return;
+    }
+    // Hitungan mulai lagi dari nol setelah masa kunci lewat.
+    let expired = failed.1.is_some_and(|at| at.elapsed() >= LOGIN_LOCK);
+    *failed = (if expired { 1 } else { failed.0 + 1 }, Some(Instant::now()));
 }
 
 fn password_matches(password: &str, material: &str) -> bool {
     if material.starts_with("$2") {
         bcrypt::verify(password, material).unwrap_or(false)
     } else {
-        // ponytail: perbandingan literal untuk password awal; ganti ke verify bcrypt
-        // saat password default diubah jadi hash saat first-run.
+        // Hanya `INITIAL_PASSWORD` yang belum sempat disimpan sebagai hash.
         password == material
     }
 }
 
-fn require_login(snap: &Snapshot) -> bool {
+/// Default `true`: pengaturan yang hilang tidak pernah berarti "terbuka".
+pub(crate) fn require_login(snap: &Snapshot) -> bool {
     snap.settings
         .extra
         .get("requireLogin")
         .or_else(|| snap.settings.extra.get("require_login"))
         .and_then(Value::as_bool)
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
-fn has_password(snap: &Snapshot) -> bool {
+pub(crate) fn has_password(snap: &Snapshot) -> bool {
     stored_password(snap).is_some()
 }
 
-/// Middleware baca config dari disk (tanpa `State`) supaya bisa dipasang apa adanya.
-fn disk_snapshot() -> Option<Snapshot> {
-    let text = std::fs::read_to_string(crate::data_dir().join("ambis-config.json")).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
 fn is_public(path: &str) -> bool {
-    if path == "/api/auth" || path.starts_with("/api/auth/") || path.starts_with("/v1/") {
-        return true;
-    }
-    if !path.starts_with("/api/") {
+    if path.starts_with("/api/auth/") {
         return true;
     }
     matches!(
@@ -283,7 +260,7 @@ fn token_from_headers(headers: &HeaderMap) -> Option<String> {
 }
 
 fn token_valid(token: &str, snap: &Snapshot) -> bool {
-    let expected = fingerprint(&password_material(snap));
+    let expected = session_fingerprint(snap);
     verify_jwt(token).is_ok_and(|claims| {
         claims.get("authenticated").and_then(Value::as_bool) == Some(true)
             && claims.get("pwd").and_then(Value::as_str) == Some(expected.as_str())
@@ -310,8 +287,12 @@ fn unauthorized() -> Response {
     )
 }
 
-/// Middleware opsional. Tidak mengirim challenge Basic — `admin_auth` masih berdiri sendiri.
-pub async fn require_dashboard_auth(req: Request<Body>, next: Next) -> Response {
+/// Tolak request dashboard tanpa sesi. Config yang gagal dibaca berarti tertutup, bukan terbuka.
+pub async fn require_dashboard_auth(
+    State(state): State<Arc<Components>>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
     // Middleware dipasang di router yang di-nest di `/api`: Uri sudah kebuang prefix.
     let path = req
         .extensions()
@@ -321,9 +302,7 @@ pub async fn require_dashboard_auth(req: Request<Body>, next: Next) -> Response 
     if is_public(&path) {
         return next.run(req).await;
     }
-    let Some(snap) = disk_snapshot() else {
-        return next.run(req).await;
-    };
+    let snap = state.loader.snapshot();
     if !require_login(&snap) {
         return next.run(req).await;
     }
@@ -358,10 +337,14 @@ pub async fn status(State(state): State<Arc<Components>>, headers: HeaderMap) ->
 
 /// `POST /api/auth/login` body `{ "password": "..." }`
 pub async fn login(State(state): State<Arc<Components>>, Json(body): Json<Value>) -> Response {
+    if login_locked() {
+        return too_many_attempts();
+    }
     let snap = state.loader.snapshot();
-    let material = password_material(&snap);
     let supplied = body.get("password").and_then(Value::as_str);
-    if !supplied.is_some_and(|password| password_matches(password, &material)) {
+    let ok = supplied.is_some_and(|password| password_is(password, &snap));
+    record_login(ok);
+    if !ok {
         return json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "error": "Invalid password" }),
@@ -375,7 +358,7 @@ pub async fn login(State(state): State<Arc<Components>>, Json(body): Json<Value>
         "sub": "dashboard",
         "iat": now,
         "exp": now + TOKEN_TTL,
-        "pwd": fingerprint(&material),
+        "pwd": session_fingerprint(&snap),
     });
     match sign_jwt(&claims) {
         Ok(token) => json_response(
@@ -387,6 +370,14 @@ pub async fn login(State(state): State<Arc<Components>>, Json(body): Json<Value>
         ),
         Err(err) => json_response(err.status, json!({ "error": err.message }), None),
     }
+}
+
+fn too_many_attempts() -> Response {
+    json_response(
+        StatusCode::TOO_MANY_REQUESTS,
+        json!({ "error": "Terlalu banyak percobaan. Coba lagi satu menit lagi." }),
+        None,
+    )
 }
 
 /// `POST /api/auth/logout`
@@ -407,13 +398,17 @@ pub async fn reset_password(
     State(state): State<Arc<Components>>,
     Json(body): Json<Value>,
 ) -> Response {
+    if login_locked() {
+        return too_many_attempts();
+    }
     let snap = state.loader.snapshot();
-    let material = password_material(&snap);
     let current = body
         .get("currentPassword")
         .or_else(|| body.get("current_password"))
         .and_then(Value::as_str);
-    if !current.is_some_and(|password| password_matches(password, &material)) {
+    let ok = current.is_some_and(|password| password_is(password, &snap));
+    record_login(ok);
+    if !ok {
         return json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "error": "Invalid password" }),
@@ -432,7 +427,7 @@ pub async fn reset_password(
             None,
         );
     };
-    let hash = match bcrypt::hash(new_password, BCRYPT_COST) {
+    let hash = match hash_password(new_password) {
         Ok(hash) => hash,
         Err(err) => {
             return json_response(
@@ -444,11 +439,7 @@ pub async fn reset_password(
     };
 
     let mut next = (*snap).clone();
-    let mut settings = next.settings.clone();
-    let mut value = settings.to_value();
-    value["password"] = json!(hash);
-    settings.apply(&value);
-    next.settings = settings;
+    crate::setup::set_extra(&mut next.settings, "password", json!(hash));
 
     if let Err(err) = state.config.save(&next) {
         return json_response(

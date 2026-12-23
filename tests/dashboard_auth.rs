@@ -105,10 +105,9 @@ async fn dashboard_login_logout_reset_and_middleware() {
     let dir = temp_dir("flow");
     let config_path = dir.join("ambis-config.json");
     let mut snap = Snapshot::default();
-    snap.settings.apply(&json!({ "requireLogin": true }));
+    let first = bcrypt::hash("sandi-awal", 4).unwrap();
+    snap.settings.apply(&json!({ "requireLogin": true, "password": first }));
     std::fs::write(&config_path, serde_json::to_string(&snap).unwrap()).unwrap();
-    // Middleware baca config lewat data_dir(); handler pakai store path yang sama.
-    std::env::set_var("DATA_DIR", &dir);
 
     let store = Arc::new(JsonConfigStore::new(config_path.clone(), PathBuf::new()));
     let components = Arc::new(Components::with_config(store, dir.join("usage.jsonl")));
@@ -121,8 +120,11 @@ async fn dashboard_login_logout_reset_and_middleware() {
             "/auth/reset-password",
             post(dashboard_auth::reset_password),
         )
-        .route("/settings", get(admin_api::settings::get))
-        .layer(middleware::from_fn(dashboard_auth::require_dashboard_auth));
+        .route("/settings", get(admin_api::settings_extra::settings_get))
+        .layer(middleware::from_fn_with_state(
+            components.clone(),
+            dashboard_auth::require_dashboard_auth,
+        ));
     let app = Router::new().nest("/api", api).with_state(components);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -130,7 +132,7 @@ async fn dashboard_login_logout_reset_and_middleware() {
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let client = reqwest::Client::new();
 
-    // Status publik; requireLogin aktif, password belum diset (default berlaku).
+    // Status publik.
     let status: Value = client
         .get(format!("{base}/api/auth/status"))
         .send()
@@ -144,7 +146,7 @@ async fn dashboard_login_logout_reset_and_middleware() {
         json!({
             "authenticated": false,
             "requireLogin": true,
-            "hasPassword": false,
+            "hasPassword": true,
             "authMode": "password",
             "oidcConfigured": false,
         })
@@ -170,7 +172,7 @@ async fn dashboard_login_logout_reset_and_middleware() {
 
     let login = client
         .post(format!("{base}/api/auth/login"))
-        .json(&json!({ "password": "123456" }))
+        .json(&json!({ "password": "sandi-awal" }))
         .send()
         .await
         .unwrap();
@@ -222,13 +224,12 @@ async fn dashboard_login_logout_reset_and_middleware() {
         .await
         .unwrap();
     assert_eq!(status["authenticated"], true);
-    assert_eq!(status["hasPassword"], false);
 
     let reset = client
         .post(format!("{base}/api/auth/reset-password"))
         .header("cookie", &cookie)
         .json(&json!({
-            "currentPassword": "123456",
+            "currentPassword": "sandi-awal",
             "newPassword": "rahasia-baru-123",
         }))
         .send()
@@ -265,7 +266,7 @@ async fn dashboard_login_logout_reset_and_middleware() {
 
     let old_login = client
         .post(format!("{base}/api/auth/login"))
-        .json(&json!({ "password": "123456" }))
+        .json(&json!({ "password": "sandi-awal" }))
         .send()
         .await
         .unwrap();

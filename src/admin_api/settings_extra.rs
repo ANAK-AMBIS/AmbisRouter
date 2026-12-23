@@ -54,13 +54,16 @@ fn string_from(map: &Map<String, Value>, keys: &[&str]) -> String {
 
 pub fn settings_view(snap: &Snapshot) -> Value {
     let map = extra(&snap.settings);
-    let mut view = snap.settings.to_value();
+    // Hash password tidak ikut keluar sama sekali; rahasia lain (mis. oidcClientSecret) tersamar.
+    let mut view = crate::secrets::mask_secrets(&snap.settings.to_value());
     let out = view
         .as_object_mut()
         .expect("Settings::to_value always returns an object");
+    out.remove("password");
+    out.remove("passwordHash");
     out.insert("enableRequestLogs".into(), json!(true));
     out.insert("enableTranslator".into(), json!(false));
-    out.insert("hasPassword".into(), json!(truthy(map.get("password"))));
+    out.insert("hasPassword".into(), json!(crate::dashboard_auth::has_password(snap)));
     out.insert(
         "oidcConfigured".into(),
         json!(bool_from(
@@ -84,8 +87,8 @@ pub async fn settings_get(State(state): State<Arc<Components>>) -> Response {
     json_response(settings_view(&snap), true)
 }
 
-/// PATCH /api/settings — patch arbitrary; field sensitif dibuang, password
-/// hanya ditandai (tidak disimpan plaintext).
+/// PATCH /api/settings — patch arbitrary; field sensitif dibuang. `newPassword` disimpan sebagai
+/// hash dan butuh `currentPassword` yang benar.
 pub async fn settings_patch(
     State(state): State<Arc<Components>>,
     Json(body): Json<Value>,
@@ -98,20 +101,27 @@ pub async fn settings_patch(
     let new_password = patch
         .remove("newPassword")
         .or_else(|| patch.remove("new_password"));
-    patch.remove("currentPassword");
-    patch.remove("current_password");
+    let current_password = patch
+        .remove("currentPassword")
+        .or_else(|| patch.remove("current_password"));
 
     let mut snap = (*state.loader.snapshot()).clone();
-    snap.settings.apply(&Value::Object(patch));
-    if truthy(new_password.as_ref()) {
-        // ponytail: marker boolean saja; tidak ada hash password di crate ini.
-        if !snap.settings.extra.is_object() {
-            snap.settings.extra = json!({});
+    if let Some(password) = new_password.as_ref().and_then(Value::as_str).filter(|p| !p.is_empty()) {
+        let current = current_password.as_ref().and_then(Value::as_str).unwrap_or_default();
+        if crate::dashboard_auth::has_password(&snap)
+            && !crate::dashboard_auth::password_is(current, &snap)
+        {
+            return Err(ApiError {
+                status: axum::http::StatusCode::UNAUTHORIZED,
+                message: "Invalid password".into(),
+            });
         }
-        if let Some(map) = snap.settings.extra.as_object_mut() {
-            map.insert("password".into(), json!(true));
-        }
+        let hash = crate::dashboard_auth::hash_password(password)?;
+        crate::setup::set_extra(&mut snap.settings, "password", json!(hash));
     }
+    patch.remove("passwordHash");
+    let patch = crate::secrets::unmask(&Value::Object(patch), &snap.settings.to_value());
+    snap.settings.apply(&patch);
     state.config.save(&snap)?;
     state.loader.invalidate();
     Ok(json_response(settings_view(&snap), true))
@@ -149,12 +159,18 @@ fn parse<T: DeserializeOwned>(value: Value, label: &str) -> Result<T, ApiError> 
     serde_json::from_value(value).map_err(|e| ApiError::bad(format!("invalid {label}: {e}")))
 }
 
-/// Export seluruh snapshot dalam bentuk 9router.
+/// Export seluruh snapshot dalam bentuk 9router. Ini cadangan, jadi kredensial provider sengaja
+/// utuh; hanya hash password dashboard yang tidak ikut.
 pub async fn database_export(State(state): State<Arc<Components>>) -> Response {
     let snap = state.loader.snapshot();
+    let mut settings = snap.settings.to_value();
+    if let Some(map) = settings.as_object_mut() {
+        map.remove("password");
+        map.remove("passwordHash");
+    }
     json_response(
         json!({
-            "settings": snap.settings.to_value(),
+            "settings": settings,
             "providerConnections": snap.connections,
             "providerNodes": snap.nodes,
             "proxyPools": snap.proxy_pools,
@@ -165,7 +181,7 @@ pub async fn database_export(State(state): State<Arc<Components>>) -> Response {
             "mitmAlias": snap.mitm_alias,
             "pricing": snap.pricing,
         }),
-        false,
+        true,
     )
 }
 
@@ -208,7 +224,8 @@ pub async fn database_import(
     State(state): State<Arc<Components>>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
-    let snap = snapshot_from_database(&body)?;
+    let mut snap = snapshot_from_database(&body)?;
+    crate::setup::keep_access(&mut snap.settings, &state.loader.snapshot().settings);
     // ponytail: irrevocable — snapshot lama (termasuk usage) tak bisa dikembalikan.
     state.config.save(&snap)?;
     state.loader.invalidate();

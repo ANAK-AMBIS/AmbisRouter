@@ -56,7 +56,7 @@
   </nav>
 
   <div class="sidebar-foot">
-    <div class="side-status"><span class="pill-dot"></span> Lokal • :20128</div>
+    <div class="side-status"><span class="pill-dot"></span> Lokal • {window.location.host}</div>
     <button class="btn side-import" onclick={importData}>Import dari 9router</button>
   </div>
 </aside>

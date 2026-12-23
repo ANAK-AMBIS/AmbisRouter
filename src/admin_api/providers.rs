@@ -1,6 +1,7 @@
 //! Parity endpoint 9router untuk provider connections.
 //! Ponytail: hanya route CRUD + client + overrides; probe upstream/OAuth sengaja tidak ada.
 
+use crate::secrets::scrub;
 use crate::{ApiError, ApiResult, BridgeError, Components, Snapshot};
 use ambis_shared::providers as catalog;
 use axum::extract::{Path, Query, State};
@@ -49,35 +50,6 @@ fn new_id() -> String {
         .unwrap_or_default()
         .as_nanos();
     format!("conn-{nanos}")
-}
-
-const SECRET_KEYS: &[&str] = &[
-    "apiKey",
-    "accessToken",
-    "refreshToken",
-    "idToken",
-    "cookie",
-    "mimoPassToken",
-    "clientSecret",
-    "password",
-];
-
-/// Buang secret secara rekursif; kunci snake_case ikut kena.
-fn scrub(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .filter(|(key, _)| {
-                    !SECRET_KEYS
-                        .iter()
-                        .any(|secret| secret.eq_ignore_ascii_case(key.as_str()))
-                })
-                .map(|(key, val)| (key.clone(), scrub(val)))
-                .collect(),
-        ),
-        Value::Array(items) => Value::Array(items.iter().map(scrub).collect()),
-        _ => value.clone(),
-    }
 }
 
 fn pick<'a>(obj: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {

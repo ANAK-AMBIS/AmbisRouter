@@ -84,6 +84,15 @@ fn pool_from_body(body: &Value) -> Result<Value, ApiError> {
     }))
 }
 
+/// Proxy URL bisa memuat `user:pass@`.
+fn masked(pool: &Value) -> Value {
+    let mut out = crate::secrets::mask_secrets(pool);
+    if let Some(url) = pool.get("proxyUrl").and_then(Value::as_str) {
+        out["proxyUrl"] = json!(crate::secrets::mask_url(url));
+    }
+    out
+}
+
 fn apply_patch(pool: &mut Map<String, Value>, patch: &Map<String, Value>) -> Result<(), ApiError> {
     if patch.contains_key("name") {
         let name = req_str(patch, "name", "Name is required")?;
@@ -91,7 +100,10 @@ fn apply_patch(pool: &mut Map<String, Value>, patch: &Map<String, Value>) -> Res
     }
     if patch.contains_key("proxyUrl") {
         let url = req_str(patch, "proxyUrl", "Proxy URL is required")?;
-        pool.insert("proxyUrl".into(), json!(url));
+        // URL tersamar yang dikirim balik oleh dashboard berarti "tidak berubah".
+        if !crate::secrets::is_masked(&url) {
+            pool.insert("proxyUrl".into(), json!(url));
+        }
     }
     if patch.contains_key("noProxy") {
         let no_proxy = patch
@@ -171,6 +183,7 @@ pub async fn list(
             }
         }
     }
+    let pools: Vec<Value> = pools.iter().map(masked).collect();
     Ok(Json(json!({ "proxyPools": pools })))
 }
 
@@ -183,13 +196,13 @@ pub async fn create(
     snap.proxy_pools.push(pool.clone());
     state.config.save(&snap)?;
     state.loader.invalidate();
-    Ok((StatusCode::CREATED, Json(json!({ "proxyPool": pool }))))
+    Ok((StatusCode::CREATED, Json(json!({ "proxyPool": masked(&pool) }))))
 }
 
 pub async fn get_one(State(state): State<Arc<Components>>, Path(id): Path<String>) -> ApiResult {
     let snap = state.loader.snapshot();
     let pool = find_pool(&snap, &id)?;
-    Ok(Json(json!({ "proxyPool": pool })))
+    Ok(Json(json!({ "proxyPool": masked(pool) })))
 }
 
 pub async fn update(
@@ -213,7 +226,7 @@ pub async fn update(
     let updated = pool.clone();
     state.config.save(&snap)?;
     state.loader.invalidate();
-    Ok(Json(json!({ "proxyPool": Value::Object(updated) })))
+    Ok(Json(json!({ "proxyPool": masked(&Value::Object(updated)) })))
 }
 
 pub async fn delete(

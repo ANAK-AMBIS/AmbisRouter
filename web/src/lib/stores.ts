@@ -69,7 +69,7 @@ export async function checkAuth(): Promise<void> {
       checked: true,
     });
   } catch {
-    session.set({ authenticated: false, requireLogin: false, hasPassword: false, checked: true });
+    session.set({ authenticated: false, requireLogin: true, hasPassword: false, checked: true });
   }
 }
 

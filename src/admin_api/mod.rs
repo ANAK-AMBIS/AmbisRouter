@@ -57,6 +57,7 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/keys", get(keys::list).post(keys::create))
         .route("/keys/generate", post(keys::generate))
         .route("/keys/{id}", delete(keys::delete))
+        .route("/keys/{id}/reveal", get(keys::reveal))
         .route("/usage", get(usage::list))
         .route("/usage/stats", get(usage_extra::stats))
         .route("/usage/history", get(usage_extra::history))

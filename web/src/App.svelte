@@ -97,6 +97,10 @@
       <div class="brand-mark" style="margin-bottom:16px">AR</div>
       <h2 style="margin:0 0 6px">AmbisRouter</h2>
       <p class="hint" style="margin-bottom:20px">Masukkan password dashboard untuk melanjutkan.</p>
+      <p class="hint" style="margin-bottom:20px">
+        Password awal tampil di terminal saat pertama kali dijalankan. Lupa? Jalankan
+        <code>ambis-router reset-password</code>.
+      </p>
       <form onsubmit={submitLogin}>
         <label class="field">
           <span>Password</span>

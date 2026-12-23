@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { api } from '../lib/api';
   import { data, ui, mutate } from '../lib/stores';
   import { asString, segment } from '../lib/utils';
 
@@ -54,6 +55,19 @@
     navigator.clipboard?.writeText(generated).catch(() => {});
   }
 
+  // Daftar kunci dikirim tersamar; nilai utuh diambil hanya saat disalin.
+  let copied = $state('');
+  async function copyStoredKey(id: string) {
+    try {
+      const { key } = await api.get(`/keys/${segment(id)}/reveal`);
+      await navigator.clipboard.writeText(key);
+      copied = id;
+      setTimeout(() => (copied = ''), 1500);
+    } catch (e) {
+      ui.update((u) => ({ ...u, error: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+
   async function removeKey(id: string) {
     try {
       await mutate('del', `/keys/${segment(id)}`);
@@ -98,7 +112,7 @@
       <h3 class="section-title">Endpoint</h3>
       <span class="badge badge-live">aktif</span>
     </div>
-    <div class="endpoint-url">http://localhost:20128/v1</div>
+    <div class="endpoint-url">{window.location.origin}/v1</div>
     <p class="hint">Kompatibel dengan OpenAI SDK. Gunakan API key di bawah bila diwajibkan.</p>
   </div>
 
@@ -148,6 +162,9 @@
               </span>
             </td>
             <td>
+              <button class="btn btn-small btn-ghost" onclick={() => copyStoredKey(key.id)}>
+                {copied === key.id ? 'Tersalin' : 'Salin'}
+              </button>
               <button class="btn btn-small btn-danger" onclick={() => removeKey(key.id)}>Hapus</button>
             </td>
           </tr>

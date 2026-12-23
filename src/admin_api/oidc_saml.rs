@@ -8,7 +8,7 @@
 //! `SAML_SP_ENTITY_ID`, `SAML_ACS_URL`. Tanpa env → stub aman, tanpa network.
 
 use crate::oauth::common::now_iso;
-use crate::{dashboard_auth, ApiError, Components, Snapshot};
+use crate::{dashboard_auth, ApiError, Components};
 use axum::{
     extract::{Form, Query, State},
     http::{
@@ -254,35 +254,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         })
 }
 
-fn disk_snapshot() -> Option<Snapshot> {
-    let text = std::fs::read_to_string(crate::data_dir().join("ambis-config.json")).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-fn password_material(snap: &Snapshot) -> String {
-    snap.settings
-        .extra
-        .get("password")
-        .or_else(|| snap.settings.extra.get("passwordHash"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            env("INITIAL_PASSWORD").unwrap_or_else(|| "123456".into())
-        })
-}
-
-/// Sama seperti `dashboard_auth::fingerprint` (private): 8 byte pertama SHA-256.
-fn fingerprint(material: &str) -> String {
-    Sha256::digest(material.as_bytes())
-        .iter()
-        .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-/// `sign_jwt` publik, tapi `fingerprint`/`password_material` private. Kami
-/// hitung ulang 8 byte SHA-256 supaya cookie lolos `dashboard_auth::token_valid`.
+/// Sesi dashboard untuk login SSO; bentuk klaimnya sama dengan `dashboard_auth::login`.
 fn dashboard_jwt(
     state: &Arc<Components>,
     kind: &str,
@@ -290,7 +262,7 @@ fn dashboard_jwt(
     email: Option<&str>,
     name: Option<&str>,
 ) -> Result<String, ApiError> {
-    let snap = disk_snapshot().unwrap_or_else(|| state.loader.snapshot().as_ref().clone());
+    let snap = state.loader.snapshot();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -302,7 +274,7 @@ fn dashboard_jwt(
         "sub": sub.unwrap_or(kind),
         "iat": now,
         "exp": now + TOKEN_TTL,
-        "pwd": fingerprint(&password_material(&snap)),
+        "pwd": dashboard_auth::session_fingerprint(&snap),
         "oidc": kind == "oidc",
         "saml": kind == "saml",
         "oidcSub": if kind == "oidc" { sub } else { None },
@@ -315,14 +287,8 @@ fn dashboard_jwt(
 
 /// `/oidc/test` dan `/saml/test` butuh JWT, seperti source.
 fn authorized(state: &Arc<Components>, headers: &HeaderMap) -> bool {
-    let snap = disk_snapshot().unwrap_or_else(|| state.loader.snapshot().as_ref().clone());
-    let require_login = snap
-        .settings
-        .extra
-        .get("requireLogin")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    if !require_login {
+    let snap = state.loader.snapshot();
+    if !dashboard_auth::require_login(&snap) {
         return true;
     }
     headers
@@ -335,7 +301,7 @@ fn authorized(state: &Arc<Components>, headers: &HeaderMap) -> bool {
         .and_then(|(_, v)| dashboard_auth::verify_jwt(v.trim()).ok())
         .is_some_and(|claims| {
             claims.get("pwd").and_then(Value::as_str)
-                == Some(fingerprint(&password_material(&snap)).as_str())
+                == Some(dashboard_auth::session_fingerprint(&snap).as_str())
         })
 }
 

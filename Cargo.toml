@@ -2,6 +2,8 @@
 name = "ambis-router"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.99"
+description = "Router AI lokal: satu alamat untuk semua provider, dipasang di komputer sendiri"
 
 [workspace]
 members = ["crates/shared", "crates/contracts", "crates/engine", "crates/db"]
@@ -25,6 +27,10 @@ tokio = { version = "1", features = ["rt", "sync", "macros", "net", "time", "io-
 [dependencies]
 ambis-shared = { path = "crates/shared" }
 axum = "0.8"
+# Pra-1.0: naikkan versi minornya dengan sengaja, bukan otomatis.
+laravel-rust = { version = "0.5", default-features = false }
+rust-embed = { version = "8", features = ["debug-embed", "mime-guess"] }
+tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", features = ["stream", "json"] }
 serde = { version = "1", features = ["derive"] }
