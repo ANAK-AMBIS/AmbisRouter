@@ -3,16 +3,16 @@ services:
     build: .
     image: ambis-router:local
     ports:
-      - "20128:20128"
+      # Hanya komputer ini. Untuk membuka ke jaringan: "20128:20128".
+      - "127.0.0.1:20128:20128"
     volumes:
       - ambis-data:/data
     environment:
       PORT: "20128"
       DATA_DIR: /data
-      WEB_DIST: /app/web/dist
       RUST_LOG: info
-      # JWT_SECRET: ganti di produksi
-      # INITIAL_PASSWORD: ganti di produksi
+      # Password dashboard dibuat acak saat pertama jalan: docker compose logs ambis-router
+      # INITIAL_PASSWORD: pilih sendiri password pertama
     restart: unless-stopped
 
 volumes:

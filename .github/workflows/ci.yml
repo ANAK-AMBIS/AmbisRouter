@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "lokal/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      # rust-toolchain.toml mengunci GNU Windows untuk komputer pengembang; runner memakai bawaannya.
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Dashboard ditanam ke exe, jadi harus jadi sebelum Rust dikompilasi.
+      - name: Dashboard
+        working-directory: web
+        run: |
+          npm ci
+          npm run check
+          npm run test
+          npm run build
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tes
+        run: cargo test --workspace --locked

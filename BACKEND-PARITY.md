@@ -55,4 +55,4 @@ Sumber data: `ambis-config.json` (source of truth). Import SQLite 9router sekara
 - Deploy dan update versi masih stub bila env `*_BIN`/`UPDATE_BIN` tidak diset; tidak ada fetch/shell/process exit tanpa env.
 - OIDC `id_token` diverifikasi JWKS via `jsonwebtoken` (kid, alg, iss, aud, nonce, exp). SAML RSA-SHA256 signature diverifikasi dari `SAML_IDP_CERT` (atau `settings.extra.samlCert`), termasuk digest assertion + `InResponseTo`; AuthnRequest sudah DEFLATE RFC1951. XMLDSig masih subset: SignedInfo dipakai apa adanya tanpa C14N penuh — tambah binding xmlsec/libxml2 untuk IdP eksotis. `/api/auth/status` masih melaporkan `oidcConfigured:false`.
 
-Lihat `PLAN-FASE-6.md` untuk fase berikutnya.
+Urutan kerja berikutnya ada di [RENCANA-LOKAL.md](RENCANA-LOKAL.md).
