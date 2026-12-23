@@ -1,0 +1,65 @@
+{
+  "ok": {
+    "model": "gpt-5-codex",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "What's in this image?"
+          },
+          {
+            "type": "input_image",
+            "image_url": "data:image/png;base64,IMGDATA",
+            "detail": "high"
+          }
+        ]
+      },
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "type": "function_call",
+        "call_id": "call_1",
+        "name": "get_weather",
+        "arguments": "{\"city\":\"NYC\"}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "call_1",
+        "output": "sunny"
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "instructions": "You are helpful.",
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get weather",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      }
+    ],
+    "temperature": 0.7
+  }
+}

@@ -4,9 +4,23 @@ version = "0.1.0"
 edition = "2021"
 
 [workspace]
-members = ["crates/shared"]
-default-members = [".", "crates/shared"]
+members = ["crates/shared", "crates/contracts", "crates/engine", "crates/db"]
+default-members = [".", "crates/shared", "crates/contracts", "crates/engine", "crates/db"]
 resolver = "2"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+bytes = "1"
+futures-util = "0.3"
+reqwest = { version = "0.12", features = ["stream", "json"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "macros", "net", "time", "io-util"] }
 
 [dependencies]
 ambis-shared = { path = "crates/shared" }
@@ -30,6 +44,7 @@ simple_asn1 = "0.6"
 x509-certificate = { version = "0.24", features = ["test"] }
 miniz_oxide = "0.9"
 rand_core = { version = "0.6", features = ["getrandom"] }
+getrandom = "0.2"
 futures-util = "0.3"
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"

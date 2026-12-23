@@ -1,0 +1,80 @@
+{
+  "ok": {
+    "project": "p",
+    "model": "gemini-3.1-pro-preview",
+    "userAgent": "gemini-cli",
+    "requestId": "agent-b867368f-0c79-4ce6-bac9-47e210939ead",
+    "request": {
+      "sessionId": "-5560855931061515843",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "Call add with 7 and 35."
+            }
+          ]
+        }
+      ],
+      "generationConfig": {
+        "maxOutputTokens": 65535,
+        "thinkingConfig": {
+          "thinkingLevel": "high",
+          "includeThoughts": true
+        }
+      },
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "name": "add",
+              "description": "Add two numbers",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "a": {
+                    "type": "number"
+                  },
+                  "b": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "a",
+                  "b"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HATE_SPEECH",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "OFF"
+        },
+        {
+          "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+          "threshold": "OFF"
+        }
+      ],
+      "toolConfig": {
+        "functionCallingConfig": {
+          "mode": "VALIDATED"
+        }
+      }
+    }
+  }
+}

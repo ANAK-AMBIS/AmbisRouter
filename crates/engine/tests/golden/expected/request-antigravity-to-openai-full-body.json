@@ -1,0 +1,25 @@
+{
+  "ok": {
+    "model": "gpt-4o",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are helpful."
+      },
+      {
+        "role": "user",
+        "content": "What's in this image?"
+      },
+      {
+        "role": "assistant",
+        "content": "It is sunny."
+      },
+      {
+        "role": "user",
+        "content": "Thanks"
+      }
+    ],
+    "stream": true,
+    "temperature": 0.7
+  }
+}

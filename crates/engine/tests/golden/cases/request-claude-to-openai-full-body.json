@@ -1,0 +1,155 @@
+{
+  "id": "request-claude-to-openai-full-body",
+  "kind": "request",
+  "generatedBy": "scripts/golden.mjs",
+  "source": {
+    "referenceVersion": "0.5.112"
+  },
+  "input": {
+    "from": "claude",
+    "to": "openai",
+    "model": "gpt-4o",
+    "provider": "openai",
+    "stream": true,
+    "credentials": {
+      "apiKey": "sk-x",
+      "_clientSessionId": "a412d730-7c5d-4c15-b041-0a20eff06a0b1796195321222"
+    },
+    "body": {
+      "system": [
+        {
+          "type": "text",
+          "text": "You are helpful."
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What's in this image?"
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "IMGDATA"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "call_1",
+              "name": "get_weather",
+              "input": {
+                "city": "NYC"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_1",
+              "content": "sunny"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Get weather",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      ],
+      "temperature": 0.7,
+      "max_tokens": 1024
+    }
+  },
+  "expected": {
+    "ok": {
+      "model": "gpt-4o",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What's in this image?"
+            },
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,IMGDATA"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"NYC\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_1",
+          "content": "sunny"
+        }
+      ],
+      "stream": true,
+      "max_tokens": 32000,
+      "temperature": 0.7,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

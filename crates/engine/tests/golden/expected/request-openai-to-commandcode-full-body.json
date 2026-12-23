@@ -1,0 +1,89 @@
+{
+  "ok": {
+    "threadId": "e9ac0536-9807-49f1-8531-11f4e5f720ba",
+    "memory": "",
+    "config": {
+      "workingDir": "C:\\Users\\Jeremi\\Documents\\AmbisRouter",
+      "date": "2026-12-02",
+      "environment": "win32",
+      "structure": [],
+      "isGitRepo": false,
+      "currentBranch": "",
+      "mainBranch": "",
+      "gitStatus": "",
+      "recentCommits": []
+    },
+    "params": {
+      "model": "commandcode",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What's in this image?"
+            },
+            {
+              "type": "image",
+              "image": "data:image/png;base64,IMGDATA",
+              "mimeType": "image/png",
+              "mediaType": "image/png"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "reasoning",
+              "text": " "
+            },
+            {
+              "type": "tool-call",
+              "toolCallId": "call_1",
+              "toolName": "get_weather",
+              "input": {
+                "city": "NYC"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "call_1",
+              "toolName": "",
+              "output": {
+                "type": "text",
+                "value": "sunny"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "max_tokens": 64000,
+      "temperature": 0.7,
+      "system": "You are helpful.",
+      "tools": [
+        {
+          "name": "get_weather",
+          "description": "Get weather",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

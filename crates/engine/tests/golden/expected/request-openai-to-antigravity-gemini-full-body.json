@@ -1,0 +1,60 @@
+{
+  "ok": {
+    "project": "project-1",
+    "model": "gemini-3-pro",
+    "userAgent": "antigravity",
+    "requestId": "agent-79cd0ffd-bc1a-478e-aabc-8de4ac616658",
+    "request": {
+      "sessionId": "-234789625196047968",
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "Call add with 7 and 35."
+            }
+          ]
+        }
+      ],
+      "systemInstruction": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "You are helpful."
+          }
+        ]
+      },
+      "generationConfig": {},
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "name": "add",
+              "description": "Add two numbers",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "a": {
+                    "type": "number"
+                  },
+                  "b": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "a",
+                  "b"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "toolConfig": {
+        "functionCallingConfig": {
+          "mode": "VALIDATED"
+        }
+      }
+    }
+  }
+}

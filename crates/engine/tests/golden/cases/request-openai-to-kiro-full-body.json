@@ -1,0 +1,166 @@
+{
+  "id": "request-openai-to-kiro-full-body",
+  "kind": "request",
+  "generatedBy": "scripts/golden.mjs",
+  "source": {
+    "referenceVersion": "0.5.112"
+  },
+  "input": {
+    "from": "openai",
+    "to": "kiro",
+    "model": "claude-sonnet-4.5",
+    "provider": "kiro",
+    "stream": true,
+    "credentials": {
+      "accessToken": "t",
+      "_clientSessionId": "585278d5-8807-4306-8b35-97ce585fce551796195321218"
+    },
+    "body": {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What's in this image?"
+            },
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,IMGDATA",
+                "detail": "high"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"NYC\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_1",
+          "content": "sunny"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "temperature": 0.7
+    }
+  },
+  "expected": {
+    "ok": {
+      "conversationState": {
+        "chatTriggerType": "MANUAL",
+        "currentMessage": {
+          "userInputMessage": {
+            "content": "[Context: Current time is <TS>\n\nTool results provided.",
+            "modelId": "claude-sonnet-4.5",
+            "origin": "AI_EDITOR",
+            "userInputMessageContext": {
+              "toolResults": [
+                {
+                  "toolUseId": "call_1",
+                  "status": "success",
+                  "content": [
+                    {
+                      "text": "sunny"
+                    }
+                  ]
+                }
+              ],
+              "tools": [
+                {
+                  "toolSpecification": {
+                    "name": "get_weather",
+                    "description": "Get weather",
+                    "inputSchema": {
+                      "json": {
+                        "type": "object",
+                        "properties": {
+                          "city": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "city"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "history": [
+          {
+            "userInputMessage": {
+              "content": "[Context: Current time is <TS>\n\n<instructions>\nYou are helpful.\n</instructions>\n\nWhat's in this image?",
+              "modelId": "claude-sonnet-4.5",
+              "images": [
+                {
+                  "format": "png",
+                  "source": {
+                    "bytes": "IMGDATA"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "assistantResponseMessage": {
+              "content": "...",
+              "toolUses": [
+                {
+                  "toolUseId": "call_1",
+                  "name": "get_weather",
+                  "input": {
+                    "city": "NYC"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "profileArn": "arn:aws:codewhisperer:us-east-1:638616132270:profile/AAAACCCCXXXX",
+      "inferenceConfig": {
+        "maxTokens": 32000,
+        "temperature": 0.7
+      }
+    }
+  }
+}

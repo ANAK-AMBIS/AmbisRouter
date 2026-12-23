@@ -1,0 +1,54 @@
+{
+  "ok": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "[System Instructions]\nYou are helpful."
+      },
+      {
+        "role": "user",
+        "content": "What's in this image?"
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"NYC\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": "<tool_result>\n<tool_name>get_weather</tool_name>\n<tool_call_id>call_1</tool_call_id>\n<result>sunny</result>\n</tool_result>"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "description": "Get weather",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      }
+    ],
+    "temperature": 0.7,
+    "max_tokens": 32000
+  }
+}

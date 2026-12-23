@@ -1,0 +1,137 @@
+{
+  "id": "request-openai-to-cursor-full-body",
+  "kind": "request",
+  "generatedBy": "scripts/golden.mjs",
+  "source": {
+    "referenceVersion": "0.5.112"
+  },
+  "input": {
+    "from": "openai",
+    "to": "cursor",
+    "model": "cursor",
+    "provider": "cursor",
+    "stream": true,
+    "credentials": {
+      "accessToken": "t",
+      "_clientSessionId": "d0310dcc-2a9c-41a9-bb78-cd1214a9efc41796195321229"
+    },
+    "body": {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are helpful."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What's in this image?"
+            },
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,IMGDATA",
+                "detail": "high"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"NYC\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_1",
+          "content": "sunny"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "temperature": 0.7
+    }
+  },
+  "expected": {
+    "ok": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "[System Instructions]\nYou are helpful."
+        },
+        {
+          "role": "user",
+          "content": "What's in this image?"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"NYC\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "<tool_result>\n<tool_name>get_weather</tool_name>\n<tool_call_id>call_1</tool_call_id>\n<result>sunny</result>\n</tool_result>"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Get weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "temperature": 0.7,
+      "max_tokens": 32000
+    }
+  }
+}

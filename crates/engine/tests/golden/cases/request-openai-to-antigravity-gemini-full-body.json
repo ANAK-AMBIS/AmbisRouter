@@ -1,0 +1,102 @@
+{
+  "id": "request-openai-to-antigravity-gemini-full-body",
+  "kind": "request",
+  "generatedBy": "scripts/golden-extra.mjs (requestId di-stub deterministik; sessionId/project pakai default deterministik engine tanpa credentials)",
+  "source": {
+    "referenceVersion": "0.5.112"
+  },
+  "input": {
+    "from": "openai",
+    "to": "antigravity",
+    "model": "gemini-3-pro",
+    "provider": "antigravity",
+    "stream": true,
+    "credentials": {
+      "projectId": "useful-fuze-00000",
+      "connectionId": "conn-1",
+      "email": "dev@example.com",
+      "_clientSessionId": "985d7364-0a8e-4eda-bb62-7bd0ddba16d41796195321224"
+    },
+    "body": {
+      "messages": [
+        { "role": "system", "content": "You are helpful." },
+        { "role": "user", "content": "Call add with 7 and 35." }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "add",
+            "description": "Add two numbers",
+            "parameters": {
+              "type": "object",
+              "properties": { "a": { "type": "number" }, "b": { "type": "number" } },
+              "required": ["a", "b"]
+            }
+          }
+        }
+      ],
+      "reasoning_effort": "high"
+    }
+  },
+  "expected": {
+    "ok": {
+      "project": "useful-fuze-00000",
+      "model": "gemini-3-pro",
+      "userAgent": "antigravity",
+      "requestId": "agent-00000000-0000-0000-0000-000000000000",
+      "request": {
+        "sessionId": "-1866903987063215603",
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Call add with 7 and 35."
+              }
+            ]
+          }
+        ],
+        "systemInstruction": {
+          "role": "user",
+          "parts": [
+            {
+              "text": "You are helpful."
+            }
+          ]
+        },
+        "generationConfig": {},
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "name": "add",
+                "description": "Add two numbers",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "number"
+                    },
+                    "b": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "toolConfig": {
+          "functionCallingConfig": {
+            "mode": "VALIDATED"
+          }
+        }
+      }
+    }
+  }
+}

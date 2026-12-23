@@ -1,0 +1,83 @@
+{
+  "ok": {
+    "conversationState": {
+      "chatTriggerType": "MANUAL",
+      "currentMessage": {
+        "userInputMessage": {
+          "content": "[Context: Current time is <TS>\n\nTool results provided.",
+          "modelId": "claude-sonnet-4.5",
+          "origin": "AI_EDITOR",
+          "userInputMessageContext": {
+            "toolResults": [
+              {
+                "toolUseId": "call_1",
+                "status": "success",
+                "content": [
+                  {
+                    "text": "sunny"
+                  }
+                ]
+              }
+            ],
+            "tools": [
+              {
+                "toolSpecification": {
+                  "name": "get_weather",
+                  "description": "Get weather",
+                  "inputSchema": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "city"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "history": [
+        {
+          "userInputMessage": {
+            "content": "[Context: Current time is <TS>\n\n<instructions>\nYou are helpful.\n</instructions>\n\nWhat's in this image?",
+            "modelId": "claude-sonnet-4.5",
+            "images": [
+              {
+                "format": "png",
+                "source": {
+                  "bytes": "IMGDATA"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "assistantResponseMessage": {
+            "content": "...",
+            "toolUses": [
+              {
+                "toolUseId": "call_1",
+                "name": "get_weather",
+                "input": {
+                  "city": "NYC"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "profileArn": "arn:aws:codewhisperer:us-east-1:638616132270:profile/AAAACCCCXXXX",
+    "inferenceConfig": {
+      "maxTokens": 32000,
+      "temperature": 0.7
+    }
+  }
+}

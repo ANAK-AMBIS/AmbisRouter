@@ -5,3 +5,6 @@ web/node_modules
 web/dist
 .tmp/
 local-data/
+
+scripts/node_modules/
+skills/

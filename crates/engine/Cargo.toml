@@ -1,0 +1,16 @@
+[package]
+name = "ambis-engine"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ambis-contracts = { path = "../contracts" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+reqwest = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }

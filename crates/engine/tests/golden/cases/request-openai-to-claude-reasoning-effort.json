@@ -1,0 +1,63 @@
+{
+  "id": "request-openai-to-claude-reasoning-effort",
+  "kind": "request",
+  "generatedBy": "scripts/golden.mjs",
+  "source": {
+    "referenceVersion": "0.5.112"
+  },
+  "input": {
+    "from": "openai",
+    "to": "claude",
+    "model": "claude-opus-4-6",
+    "provider": "anthropic",
+    "stream": true,
+    "credentials": {
+      "apiKey": "sk-x",
+      "_clientSessionId": "72b3eb38-909d-46ab-8d35-c7d2fa4319e51796195321214"
+    },
+    "body": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "reasoning_effort": "high"
+    }
+  },
+  "expected": {
+    "ok": {
+      "model": "claude-opus-4-6",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "You are Claude Code, Anthropic's official CLI for Claude.",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "1h"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      },
+      "output_config": {
+        "effort": "high"
+      }
+    }
+  }
+}
