@@ -1,5 +1,11 @@
 # AmbisRouter — Plan Lengkap
 
+> **Status: SUPERSEDED (sebagian).**
+> Rencana yang berlaku sekarang ada di [`PLAN-REWRITE-9ROUTER.md`](./PLAN-REWRITE-9ROUTER.md):
+> rewrite penuh ke flow referensi `9router`, host **Laravel Rust**, parity fungsional inti,
+> dashboard Svelte 5 dipertahankan. Isi di bawah tetap berguna sebagai catatan historis
+> keputusan desain awal (bridge SQLite read-only, satu crate).
+
 ## Keputusan desain
 
 1. Rust menggantikan **core routing** 9router, bukan dashboard-nya.
