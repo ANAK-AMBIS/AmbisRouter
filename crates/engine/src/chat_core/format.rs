@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::executor::Credentials;
 use crate::registry::Provider;
+use crate::translator::openai_claude::strip_thinking_suffix;
 use crate::wire::Format;
 
 /// `detectFormat(body)` — deteksi format request klien dari struktur body.
@@ -121,31 +122,45 @@ pub fn get_target_format(provider: &Provider, credentials: &Credentials) -> Form
     if provider.id.starts_with("anthropic-compatible-") {
         return Format::Claude;
     }
-    // transport.transports cocok sourceFormat, else transport.format, else openai.
-    let mut formats: Vec<&str> = provider
-        .transports
-        .iter()
-        .filter_map(|t| t.get("format").and_then(Value::as_str))
-        .collect();
-    if let Some(f) = provider.transport.get("format").and_then(Value::as_str) {
-        formats.push(f);
-    }
-    formats
-        .first()
+    provider
+        .transport
+        .get("format")
+        .and_then(Value::as_str)
         .and_then(|s| s.parse::<Format>().ok())
         .unwrap_or(Format::Openai)
 }
 
-/// `resolve_provider_format` — format target efektif untuk handler:
-/// transport cocok sourceFormat (lossless) menang; else targetFormat provider.
-pub fn resolve_provider_format(provider: &Provider, source_format: Format, credentials: &Credentials) -> Format {
-    let runtime = resolve_transport(provider, source_format);
-    if let Some(t) = runtime {
-        if let Some(f) = t.get("format").and_then(Value::as_str).and_then(|s| s.parse().ok()) {
-            return f;
+/// Format yang diterima satu model: `(targetFormat, supportedFormats)` dari
+/// `config/providerModels.js`. Daftar kosong berarti model tidak membatasi.
+pub fn model_formats(provider: &Provider, model: &str) -> (Option<Format>, Vec<Format>) {
+    let base = strip_thinking_suffix(model);
+    let parse = |s: &String| s.parse::<Format>().ok();
+    if let Some(entry) = provider.models.iter().find(|m| m.id == base) {
+        if entry.target_format.is_some() || !entry.supported_formats.is_empty() {
+            return (
+                entry.target_format.as_ref().and_then(parse),
+                entry.supported_formats.iter().filter_map(parse).collect(),
+            );
         }
     }
-    get_target_format(provider, credentials)
+    if !matches!(provider.id.as_str(), "opencode-go" | "opencode-zen") {
+        return (None, Vec::new());
+    }
+    // Model baru di katalog OpenCode yang belum ada di registry: tebak dari keluarganya.
+    let id = base.to_ascii_lowercase();
+    let starts = |names: &[&str]| names.iter().any(|name| id.starts_with(name));
+    let supported = if starts(&["grok", "gpt", "muse-spark", "muse_spark", "musespark"]) {
+        vec![Format::OpenaiResponses]
+    } else if starts(&["deepseek-v4-pro", "deepseek-v4-flash"]) {
+        vec![Format::Openai, Format::Claude, Format::OpenaiResponses]
+    } else if starts(&["minimax", "qwen"]) {
+        vec![Format::Openai, Format::Claude]
+    } else if starts(&["claude-"]) {
+        vec![Format::Claude]
+    } else {
+        vec![Format::Openai]
+    };
+    (Some(supported[0]), supported)
 }
 
 /// `detectClientTool` — subset `open-sse/utils/clientDetector.js`.
@@ -212,5 +227,24 @@ mod tests {
     fn detect_format_openai_responses() {
         let body = serde_json::json!({ "input": "hello" });
         assert_eq!(detect_format(&body), Format::OpenaiResponses);
+    }
+
+    #[test]
+    fn provider_format_wins_over_its_first_extra_transport() {
+        let provider = |id| crate::registry::Registry::global().get_by_id(id).unwrap();
+        let none = Credentials::none();
+        assert_eq!(get_target_format(provider("glm"), &none), Format::Claude);
+        assert_eq!(get_target_format(provider("deepseek"), &none), Format::Openai);
+        assert_eq!(get_target_format(provider("codex"), &none), Format::OpenaiResponses);
+    }
+
+    #[test]
+    fn model_formats_follow_registry_then_family() {
+        let go = crate::registry::Registry::global().get_by_id("opencode-go").unwrap();
+        assert_eq!(model_formats(go, "glm-5.3").1, vec![Format::Openai]);
+        assert!(model_formats(go, "deepseek-v4-pro(high)").1.contains(&Format::Claude));
+        assert_eq!(model_formats(go, "claude-baru-99").0, Some(Format::Claude));
+        let ds = crate::registry::Registry::global().get_by_id("deepseek").unwrap();
+        assert_eq!(model_formats(ds, "apa-saja"), (None, vec![]));
     }
 }

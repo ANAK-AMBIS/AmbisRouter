@@ -21,6 +21,7 @@ use serde_json::{json, Map, Value};
 use super::kiro_constants::{parse_suffix, SuffixOverride};
 use super::shared_stream::{build_chunk, reasoning_delta, to_openai_finish, to_openai_usage};
 use super::{Pair, RequestContext, StreamState, TranslatedRequest};
+use crate::capabilities::{get_capabilities_for_model, get_thinking_levels, Capabilities};
 use crate::config::runtime_config::{DEFAULT_MAX_TOKENS, DEFAULT_MIN_TOKENS};
 use crate::registry::Registry;
 use crate::wire::Format;
@@ -148,47 +149,6 @@ fn safe_parse_json(value: &Value, fallback: Value) -> Value {
     }
 }
 
-/// `matchPattern` (`providers/pricing.js`): glob `*` → `.*`, case-insensitive,
-/// anchored. Tanpa crate regex: matcher glob manual.
-fn match_pattern(pattern: &str, model: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = model.chars().collect();
-    glob_at(&p, &t)
-}
-
-/// Matcher glob `*` sederhana (iteratif, backtracking), case-insensitive ala
-/// `RegExp` `"i"`. Algoritma standar: saat mismatch, `*` makan satu karakter
-/// lagi dari posisi tersimpan; trailing `*` dilipat di akhir.
-fn glob_at(p: &[char], t: &[char]) -> bool {
-    let mut pi = 0usize;
-    let mut ti = 0usize;
-    let mut star: Option<usize> = None;
-    let mut mark = 0usize;
-    while ti < t.len() {
-        if pi < p.len() && chars_eq_ci(p[pi], t[ti]) {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            mark = ti;
-            pi += 1;
-        } else if let Some(sp) = star {
-            pi = sp + 1;
-            mark += 1;
-            ti = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
-
-fn chars_eq_ci(a: char, b: char) -> bool {
-    a.to_lowercase().eq(b.to_lowercase())
-}
 
 
 // ===== maxTokens.js =====
@@ -226,108 +186,10 @@ pub fn adjust_max_tokens(body: &Value, ceiling: f64) -> f64 {
     max_tokens
 }
 
-// ===== capabilities.js (subset) =====
-
-/// `DEFAULT_CAPABILITIES` (`providers/capabilities.js`).
-const DEFAULT_CAPABILITIES: Capabilities = Capabilities {
-    vision: false,
-    pdf: false,
-    reasoning: false,
-    thinking_format: None,
-    thinking_can_disable: true,
-    thinking_range: None,
-    context_window: 200_000,
-    max_output: 64_000,
-};
-
-#[derive(Clone, Copy, Debug)]
-pub struct Capabilities {
-    pub vision: bool,
-    pub pdf: bool,
-    pub reasoning: bool,
-    pub thinking_format: Option<&'static str>,
-    pub thinking_can_disable: bool,
-    pub thinking_range: Option<(f64, f64)>,
-    pub context_window: i64,
-    pub max_output: i64,
-}
-
-/// Baris `MODEL_CAPABILITIES` claude (`providers/capabilities.js`).
-/// ponytail: hanya baris claude yang diport — pasangan ini hanya menyentuh
-/// model claude/gpt-4o; tambah baris lain saat pasangan berikutnya butuh.
-const MODEL_CAPABILITIES: &[(&str, Capabilities)] = &[
-    ("claude-fable-5-1", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5.5", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5.5-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5.5-agentic", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5.5-thinking-agentic", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5.5", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-5", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-5-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-5-high", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-5-medium", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-5-low", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: false, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-agentic", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-5-thinking-agentic", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4.6", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4.7", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4-7", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4.8", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4-6", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4-8", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4.8-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-opus-4-8-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-4.6", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-4-6", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-5", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-5-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-5-high", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-5-medium", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-5-low", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-thinking", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-agentic", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("claude-sonnet-5-thinking-agentic", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-];
-
-/// Baris `PATTERN_CAPABILITIES` untuk keluarga claude, urutan sama seperti
-/// referensi (first match wins).
-const PATTERN_CAPABILITIES: &[(&str, Capabilities)] = &[
-    ("*claude*opus-5*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("*claude*sonnet-5*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("*claude*opus-4.6*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*opus-4.7*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*opus-4.8*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*sonnet-4.6*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*sonnet-4.7*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-adaptive"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*haiku-5*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*haiku-4*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*opus-4*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*sonnet-4*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*haiku*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*opus*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*sonnet*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*fable*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("*claude*mythos*", Capabilities { vision: true, pdf: true, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 1_000_000, max_output: 128_000 }),
-    ("*claude-3*", Capabilities { vision: true, pdf: false, reasoning: false, thinking_format: None, thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    ("*claude*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("claude-budget"), thinking_can_disable: true, thinking_range: None, context_window: 200_000, max_output: 64_000 }),
-    // Baris gemini (caps.js 503-508) untuk thinkingUnified gemini-level/gemini-budget.
-    // ponytail: audioInput/videoInput/search tidak ada di struct — pasangan ini
-    // tidak membacanya; tambahkan field saat dipakai.
-    ("*gemini-4*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("gemini-level"), thinking_can_disable: false, thinking_range: None, context_window: 1_048_576, max_output: 65_536 }),
-    ("*gemini-3.8*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("gemini-level"), thinking_can_disable: false, thinking_range: None, context_window: 1_048_576, max_output: 65_536 }),
-    ("*gemini-3.7*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("gemini-level"), thinking_can_disable: false, thinking_range: None, context_window: 1_048_576, max_output: 65_536 }),
-    ("*gemini-3*pro*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("gemini-level"), thinking_can_disable: false, thinking_range: None, context_window: 1_048_576, max_output: 65_535 }),
-    ("*gemini-3*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("gemini-level"), thinking_can_disable: false, thinking_range: None, context_window: 1_048_576, max_output: 65_536 }),
-    ("*gemini-2.5*", Capabilities { vision: true, pdf: false, reasoning: true, thinking_format: Some("gemini-budget"), thinking_can_disable: true, thinking_range: Some((0.0, 24576.0)), context_window: 1_048_576, max_output: 65_536 }),
-];
-
 /// `looksLikeVisionModel` heuristik minimal (`providers/visionPatterns.js`):
 /// kata vision/vl/vlm/multimodal/omni/visual di id. ponytail: subset kata —
 /// pola `4.6v`/`glm-Nv`/famili eksotis ditambah bila pasangan lain butuh.
-fn looks_like_vision_model(model: &str) -> bool {
+pub(crate) fn looks_like_vision_model(model: &str) -> bool {
     let id = model.to_lowercase();
     let sep: &[char] = &['-', '_', '/', ':', '.'];
     let tokens: Vec<&str> = id.split(|c: char| sep.contains(&c)).collect();
@@ -356,151 +218,6 @@ fn looks_like_vision_model(model: &str) -> bool {
         }
     }
     false
-}
-
-/// `COMMANDCODE_TEXT_ONLY` (caps.js 782-806): model commandcode tanpa vision.
-fn commandcode_text_only(model: &str) -> bool {
-    const TEXT_ONLY: [&str; 23] = [
-        "deepseek/deepseek-v4-pro",
-        "deepseek/deepseek-v4-flash",
-        "deepseek/deepseek-v4-flash-fast",
-        "zai-org/glm-5.3",
-        "zai-org/glm-5.2",
-        "zai-org/glm-5.2-fast",
-        "zai-org/glm-5.1",
-        "zai-org/glm-5",
-        "minimaxai/minimax-m2.7",
-        "minimax/minimax-m2.7-free",
-        "minimaxai/minimax-m2.5",
-        "xiaomi/mimo-v2.5-pro",
-        "qwen/qwen3.6-max-preview",
-        "qwen/qwen3.7-max",
-        "meituan/longcat-2.0:free",
-        "stepfun/step-3.5-flash",
-        "tencent/hy4-preview",
-        "tencent/hy3",
-        "tencent/hy3-paid",
-        "nvidia/nemotron-3-ultra-550b-a55b",
-        "poolside/laguna-s-2.1-free",
-        "inclusionai/ling-3.0-flash-free",
-        "inclusionai/ling-3.0-flash-sante:free",
-    ];
-    let key = model.to_lowercase();
-    if TEXT_ONLY.contains(&key.as_str()) {
-        return true;
-    }
-    // Referensi juga cocokkan base tanpa prefiks vendor: "deepseek-v4-pro" atau
-    // key berakhiran "/deepseek-v4-pro".
-    TEXT_ONLY
-        .iter()
-        .any(|id| {
-            let base = id.rsplit('/').next().unwrap_or(id);
-            key == base || key.ends_with(&format!("/{base}"))
-        })
-}
-
-/// `refine()` (`capabilities.js`) — catalog overlay tidak ada di port (server-only),
-/// jadi tinggal merge default + heuristik vision.
-fn refine(base: Option<Capabilities>, provider: &str, model: &str) -> Capabilities {
-    let mut result = base.unwrap_or(DEFAULT_CAPABILITIES);
-    if !result.vision && looks_like_vision_model(model) {
-        result.vision = true;
-    }
-    let _ = provider;
-    result
-}
-
-/// `getCapabilitiesForModel(provider, model)` — subset. ponytail: jalur
-/// PROVIDER_CAPABILITIES dilewati; provider key "claude"/"anthropic" memang tidak
-/// ada di tabel referensi, tapi provider "opencode-go" punya baris model
-/// "claude-haiku-5-5" (caps.js 263) dan "github" punya "claude-haiku-5.5"
-/// (caps.js 271), keduanya claude-adaptive 1M/128000 — belum diport, tambahkan
-/// bila pasangan itu disentuh. MODEL_CAPABILITIES → PATTERN_CAPABILITIES → DEFAULT.
-pub fn get_capabilities_for_model(provider: &str, model: &str) -> Capabilities {
-    if model.is_empty() {
-        return DEFAULT_CAPABILITIES;
-    }
-    let base_model = model.rsplit('/').next().unwrap_or(model);
-
-    // Jalur khusus commandcode (caps.js 825-838): wire /alpha/generate untuk semua
-    // model — pola famili (deepseek-v4 → thinkingFormat deepseek) tidak boleh menang.
-    if provider == "commandcode" || provider == "cmc" {
-        // ponytail: tabel PROVIDER_CAPABILITIES.commandcode per-model (hanya
-        // claude-haiku-5-5) belum diport; fallback generik yang dipakai fixture.
-        let vision = !commandcode_text_only(model);
-        return Capabilities {
-            vision,
-            pdf: false,
-            reasoning: true,
-            thinking_format: Some("commandcode"),
-            thinking_can_disable: true,
-            thinking_range: None,
-            context_window: 1_000_000,
-            max_output: 384_000,
-        };
-    }
-
-    for (id, caps) in MODEL_CAPABILITIES {
-        if *id == base_model {
-            return refine(Some(*caps), provider, model);
-        }
-    }
-    for (id, caps) in MODEL_CAPABILITIES {
-        if *id == model {
-            return refine(Some(*caps), provider, model);
-        }
-    }
-    for (pattern, caps) in PATTERN_CAPABILITIES {
-        if match_pattern(pattern, base_model) || match_pattern(pattern, model) {
-            return refine(Some(*caps), provider, model);
-        }
-    }
-    refine(None, provider, model)
-}
-
-// ===== thinkingLevels.js (subset) =====
-
-const L_BASE: [&str; 4] = ["none", "low", "medium", "high"];
-const L_OPENAI: [&str; 6] = ["none", "minimal", "low", "medium", "high", "xhigh"];
-const L_BUDGET_X: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
-const L_GEMINI: [&str; 4] = ["minimal", "low", "medium", "high"]; // gemini-3 thinkingLevel (no disable)
-const L_COMMANDCODE: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
-const CLAUDE_NO_XHIGH: [&str; 5] = ["none", "low", "medium", "high", "max"];
-
-/// `getThinkingLevels(provider, model)` — subset: pola claude + gemini relevan
-/// (`*claude*4.6*` → CLAUDE_NO_XHIGH; `*gemini-4*` → tanpa minimal) + default format.
-pub fn get_thinking_levels(provider: &str, model: &str) -> Option<Vec<String>> {
-    let caps = get_capabilities_for_model(provider, model);
-    if !caps.reasoning {
-        return None;
-    }
-    // PATTERN_THINKING (thinkingLevels.js) — entri claude/gemini-relevan saja.
-    // Gemini 4 menolak "minimal" dengan 400 — low jadi lantai; tak bisa disable.
-    if match_pattern("*gemini-4*", model) {
-        let levels = ["low", "medium", "high"].iter().map(|s| s.to_string()).collect();
-        return Some(filter_none(levels, caps.thinking_can_disable));
-    }
-    if match_pattern("*claude*4.6*", model) || match_pattern("*claude*4-6*", model) {
-        let levels = CLAUDE_NO_XHIGH.iter().map(|s| s.to_string()).collect();
-        return Some(filter_none(levels, caps.thinking_can_disable));
-    }
-    let levels: Vec<String> = match caps.thinking_format {
-        Some("openai") => L_OPENAI.iter().map(|s| s.to_string()).collect(),
-        Some("claude-adaptive") | Some("claude-budget") => {
-            L_BUDGET_X.iter().map(|s| s.to_string()).collect()
-        }
-        Some("gemini-level") => L_GEMINI.iter().map(|s| s.to_string()).collect(),
-        Some("commandcode") => L_COMMANDCODE.iter().map(|s| s.to_string()).collect(),
-        _ => L_BASE.iter().map(|s| s.to_string()).collect(),
-    };
-    Some(filter_none(levels, caps.thinking_can_disable))
-}
-
-fn filter_none(mut levels: Vec<String>, can_disable: bool) -> Vec<String> {
-    if !can_disable {
-        levels.retain(|l| l != "none");
-    }
-    levels
 }
 
 // ===== thinking.js maps =====
@@ -948,9 +665,7 @@ fn gemini_level_apply(body: &mut Value, level: String, caps: &Capabilities) {
     ensure_gemini_output_floor(body, gemini_level_output_floor(&level), caps);
 }
 
-/// `applyFormat` — cabang `openai`, `claude-adaptive`, `claude-budget`,
-/// `gemini-level`, `gemini-budget`, `commandcode` yang dipakai pasangan yang
-/// sudah diport; cabang lain dibiarkan pada default (break).
+/// `applyFormat`: tulis niat thinking dalam bentuk yang dipahami upstream.
 fn apply_format(
     fmt: &str,
     body: &mut Value,
@@ -978,6 +693,128 @@ fn apply_format(
             if let Some(level) = to_level(&eff) {
                 let level = normalize_openai_level(&level, supported_levels);
                 body.as_object_mut().unwrap().insert("reasoning_effort".into(), json!(level));
+            }
+        }
+        "openai-responses" => {
+            let map = body.as_object_mut().expect("body object");
+            // Tanpa `reasoning` = thinking mati; Responses menolak `reasoning_effort`.
+            if none && can_disable {
+                return;
+            }
+            if let Some(level) = to_level(&eff) {
+                let level = normalize_openai_level(&level, supported_levels);
+                map.insert("reasoning".into(), json!({ "effort": level, "summary": "auto" }));
+            }
+        }
+        "zai" => {
+            let map = body.as_object_mut().expect("body object");
+            if none && can_disable {
+                map.insert("enable_thinking".into(), json!(false));
+                return;
+            }
+            map.insert("thinking".into(), json!({ "type": "enabled" }));
+            if caps.thinking_effort_supported {
+                let effort = match to_level(&eff).as_deref() {
+                    Some("low" | "minimal") => "low",
+                    Some("high" | "medium") => "high",
+                    _ => "max",
+                };
+                map.insert("reasoning_effort".into(), json!(effort));
+            }
+        }
+        "qwen" => {
+            let map = body.as_object_mut().expect("body object");
+            map.insert("enable_thinking".into(), json!(!(none && can_disable)));
+            if none && can_disable {
+                return;
+            }
+            if let Some(budget) = to_budget(&eff, caps.thinking_range).filter(|b| *b > 0.0) {
+                map.insert("thinking_budget".into(), number_like_js(budget));
+            }
+        }
+        "deepseek" => {
+            let map = body.as_object_mut().expect("body object");
+            if none && can_disable {
+                map.insert("thinking".into(), json!({ "type": "disabled" }));
+                return;
+            }
+            map.insert("thinking".into(), json!({ "type": "enabled" }));
+            let supports = |level: &str| supported_levels.is_some_and(|l| l.iter().any(|s| s == level));
+            let effort = match to_level(&eff).as_deref() {
+                Some("xhigh" | "max") if supported_levels.is_none() || supports("max") => "max",
+                Some("low" | "minimal") if supports("low") => "low",
+                _ => "high",
+            };
+            map.insert("reasoning_effort".into(), json!(effort));
+        }
+        "kimi" => {
+            let map = body.as_object_mut().expect("body object");
+            if none && can_disable {
+                map.insert("thinking".into(), json!({ "type": "disabled" }));
+                return;
+            }
+            let effort = match to_level(&eff).as_deref() {
+                Some("auto" | "high") => "high",
+                Some("minimal" | "low") => "low",
+                Some("medium") => "medium",
+                Some("xhigh" | "max") => "max",
+                _ => return,
+            };
+            map.insert("reasoning_effort".into(), json!(effort));
+        }
+        "minimax" => {
+            let kind = if none && can_disable { "disabled" } else { "adaptive" };
+            body.as_object_mut()
+                .expect("body object")
+                .insert("thinking".into(), json!({ "type": kind }));
+        }
+        "hunyuan" => {
+            let map = body.as_object_mut().expect("body object");
+            if none && can_disable {
+                map.insert("thinking".into(), json!({ "type": "disabled" }));
+                return;
+            }
+            let mut thinking = json!({ "type": "enabled" });
+            let budget = to_budget(&eff, caps.thinking_range);
+            if budget != Some(-1.0) {
+                thinking["budget_tokens"] =
+                    number_like_js(budget.filter(|b| *b != 0.0).unwrap_or(8192.0));
+            }
+            map.insert("thinking".into(), thinking);
+        }
+        "step" => {
+            if none && can_disable {
+                return;
+            }
+            if let Some(level) = to_level(&eff) {
+                let level = if matches!(level.as_str(), "xhigh" | "max") { "high".into() } else { level };
+                body.as_object_mut()
+                    .expect("body object")
+                    .insert("reasoning_effort".into(), json!(level));
+            }
+        }
+        "nous" => {
+            if none && can_disable {
+                return;
+            }
+            let level = if eff.mode == "auto" { Some("medium".into()) } else { to_level(&eff) };
+            let mut reasoning = json!({ "enabled": true });
+            if let Some(level) = level {
+                reasoning["effort"] = json!(level);
+            }
+            body.as_object_mut()
+                .expect("body object")
+                .insert("reasoning".into(), reasoning);
+        }
+        "tokenrouter" => {
+            // TokenRouter menolak "none" dan "auto"; tanpa field = default upstream.
+            if none || eff.mode == "auto" {
+                return;
+            }
+            if let Some(level) = to_level(&eff) {
+                body.as_object_mut()
+                    .expect("body object")
+                    .insert("reasoning_effort".into(), json!(level));
             }
         }
         "claude-adaptive" => {
@@ -2669,19 +2506,21 @@ pub fn prepare_claude_request(body: &mut Value, provider: &str) {
 
     let body_model = str_field(body, "model").unwrap_or("").to_string();
     let model_caps = get_capabilities_for_model(provider, &body_model);
-    // JS gate: `modelCaps.thinkingOffType && body.thinking?.type === "disabled"`.
-    // thinkingOffType hanya di baris Sonnet 5.5 (caps.js 106/128-132); baris itu
-    // thinking_can_disable: true, jadi gerbangnya can_disable (bukan !can_disable —
-    // varian sebelumnya membuat remap ini mati total).
-    if model_caps.thinking_format.is_some()
-        && model_caps.thinking_can_disable
-        && body.pointer("/thinking/type").and_then(Value::as_str) == Some("disabled")
+    if let Some(off_type) = model_caps
+        .thinking_off_type
+        .filter(|_| body.pointer("/thinking/type").and_then(Value::as_str) == Some("disabled"))
     {
-        // thinkingOffType: hanya Sonnet 5.5 yang mendeklarasikannya; di subset
-        // capabilities ini kolom belum dipisah — lihat catatan ponytail di bawah.
-        apply_thinking_off_type(body, &body_model, provider);
+        if let Some(map) = body.as_object_mut() {
+            map.insert("thinking".into(), json!({ "type": off_type }));
+        }
+        if let Some(effort) = body
+            .pointer_mut("/output_config/effort")
+            .filter(|e| matches!(e.as_str(), Some("xhigh" | "max")))
+        {
+            *effort = json!("high");
+        }
     }
-    if forced_tool_choice_rejected(&body_model, provider)
+    if !model_caps.forced_tool_choice
         && matches!(
             body.pointer("/tool_choice/type").and_then(Value::as_str),
             Some("any") | Some("tool")
@@ -2943,35 +2782,6 @@ pub fn prepare_claude_request(body: &mut Value, provider: &str) {
     mark_final_tool_results(body);
 }
 
-/// Remap `thinking.type: disabled` untuk model yang menolaknya
-/// (`prepareClaudeRequest` baris 515-520 referensi): thinkingOffType model.
-/// ponytail: kolom `thinkingOffType`/`forcedToolChoice` belum dipisah dari
-/// tabel capabilities subset — dibaca ulang dari baris model di sini.
-fn apply_thinking_off_type(body: &mut Value, model: &str, provider: &str) {
-    let off_type = sonnet_5_5_like(model);
-    if off_type {
-        body.as_object_mut()
-            .unwrap()
-            .insert("thinking".into(), json!({ "type": "between_tools" }));
-        let effort = body.pointer("/output_config/effort").and_then(Value::as_str).unwrap_or("");
-        if effort == "xhigh" || effort == "max" {
-            body.pointer_mut("/output_config/effort")
-                .map(|slot| *slot = json!("high"));
-        }
-    }
-    let _ = provider;
-}
-
-fn sonnet_5_5_like(model: &str) -> bool {
-    model.starts_with("claude-sonnet-5.5")
-        || model.starts_with("claude-sonnet-5-5")
-}
-
-fn forced_tool_choice_rejected(model: &str, provider: &str) -> bool {
-    let _ = provider;
-    sonnet_5_5_like(model) || model.starts_with("claude-opus-5.5") || model.starts_with("claude-opus-5-5")
-}
-
 /// `isValidClaudeSignature` (`utils/claudeSignature.js`): strip cache prefix,
 /// decode base64 lenient, periksa byte pertama.
 fn is_valid_claude_signature(signature: Option<&str>) -> bool {
@@ -3137,6 +2947,232 @@ pub fn translate_request_pipeline(
     }
 
     result
+}
+
+/// `translateRequest` + langkah `chatCore.js` untuk pasangan format apa pun. Tanpa pasangan
+/// langsung, body lewat OpenAI. `None` bila arah itu tidak punya translator.
+pub(super) fn translate_chat_request(
+    translator: &super::Translator,
+    source: Format,
+    target: Format,
+    ctx: &RequestContext<'_>,
+) -> Option<TranslatedRequest> {
+    let mut body = ctx.body.clone();
+    let client_last_role = detect_client_last_role(&body);
+    normalize_thinking_config(&mut body);
+    ensure_tool_call_ids(&mut body);
+    if target != Format::Kiro {
+        fix_missing_tool_responses(&mut body);
+    }
+    let intent = capture_thinking(&body);
+
+    let mut out = TranslatedRequest { body, ..Default::default() };
+    let direct = translator.has(source, target);
+    let hops = if source == target {
+        vec![]
+    } else if direct || source == Format::Openai || target == Format::Openai {
+        vec![(source, target)]
+    } else {
+        vec![(source, Format::Openai), (Format::Openai, target)]
+    };
+    for (from, to) in hops {
+        convert_raw(translator, from, to, ctx, &mut out)?;
+    }
+    let mut body = out.body;
+    if !body.is_object() {
+        return None;
+    }
+
+    if target != Format::Kiro {
+        apply_thinking(target.as_str(), ctx.model, &mut body, ctx.provider, intent.as_ref());
+    }
+    if target == Format::Openai {
+        let preserve = Registry::global()
+            .get(ctx.provider)
+            .and_then(|entry| {
+                entry
+                    .transport
+                    .pointer("/quirks/preserveCacheControl")
+                    .or_else(|| entry.quirks.pointer("/preserveCacheControl"))
+            })
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        filter_to_openai_format(&mut body, preserve);
+    }
+    if target == Format::Claude {
+        prepare_claude_request(&mut body, ctx.provider);
+        if let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) {
+            let taken = std::mem::take(messages);
+            *messages = ensure_trailing_user_turn(taken, client_last_role.as_deref());
+        }
+    }
+    chat_core_post_steps(&mut body, ctx.model);
+    out.body = body;
+    Some(out)
+}
+
+/// `normalizeClaudePassthrough` — Claude Code ke endpoint Claude: isi request dipertahankan, hanya
+/// bentuk yang ditolak Anthropic yang diperbaiki.
+pub fn normalize_claude_passthrough(body: &mut Value, model: &str) {
+    let Some(map) = body.as_object_mut() else { return };
+    if is_old_haiku(model) {
+        if map.get("thinking").is_some_and(|t| t["type"] == "adaptive") {
+            map.insert("thinking".into(), json!({ "type": "enabled", "budget_tokens": 10000 }));
+        }
+        if let Some(config) = map.get_mut("output_config").and_then(Value::as_object_mut) {
+            config.remove("effort");
+            if config.is_empty() {
+                map.remove("output_config");
+            }
+        }
+    }
+    let thinking_enabled = map.get("thinking").is_some_and(|t| t["type"] == "enabled");
+    let Some(Value::Array(messages)) = map.get_mut("messages").map(Value::take) else { return };
+    let last_role = messages.last().and_then(|m| m["role"].as_str()).map(str::to_string);
+
+    // Pesan `system` di tengah percakapan dilipat ke giliran user terdekat: memindahkannya ke
+    // `system` utama akan membatalkan prompt cache di setiap request.
+    let mut folded: Vec<Value> = Vec::with_capacity(messages.len());
+    for mut msg in messages {
+        if msg["content"].is_object() {
+            msg["content"] = json!([msg["content"].take()]);
+        }
+        if msg["role"] != "system" {
+            folded.push(msg);
+            continue;
+        }
+        let text = match &msg["content"] {
+            Value::String(text) => text.clone(),
+            Value::Array(blocks) => blocks
+                .iter()
+                .map(|b| b.as_str().or_else(|| b["text"].as_str()).unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let block = json!({ "type": "text", "text": text });
+        match folded.last_mut().filter(|prev| prev["role"] == "user") {
+            Some(prev) => {
+                if let Some(text) = prev["content"].as_str() {
+                    prev["content"] = json!([{ "type": "text", "text": text }]);
+                }
+                match prev["content"].as_array_mut() {
+                    Some(blocks) => blocks.push(block),
+                    None => prev["content"] = json!([block]),
+                }
+            }
+            None => folded.push(json!({ "role": "user", "content": [block] })),
+        }
+    }
+
+    // Combo mencampur model, jadi riwayat bisa membawa signature dan id tool provider lain.
+    let mut dropped: HashSet<String> = HashSet::new();
+    for msg in folded.iter_mut().filter(|m| m["role"] == "assistant") {
+        let Some(blocks) = msg["content"].as_array_mut() else { continue };
+        let (mut has_tool, mut has_thinking) = (false, false);
+        blocks.retain(|block| match block["type"].as_str() {
+            Some("thinking") => {
+                let keep = is_valid_claude_signature(block["signature"].as_str())
+                    && !block["thinking"].as_str().unwrap_or("").trim().is_empty();
+                has_thinking |= keep;
+                keep
+            }
+            Some("redacted_thinking") => {
+                has_thinking = true;
+                true
+            }
+            Some("server_tool_use") => {
+                let id = block["id"].as_str().unwrap_or("");
+                let native = id.strip_prefix("srvtoolu_").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                });
+                if !native {
+                    dropped.insert(id.to_string());
+                }
+                native
+            }
+            Some("tool_use") => {
+                has_tool = true;
+                true
+            }
+            _ => true,
+        });
+        if thinking_enabled && has_tool && !has_thinking {
+            blocks.insert(0, build_thinking_placeholder("claude", false));
+        }
+    }
+    folded.retain_mut(|msg| match &mut msg["content"] {
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(blocks) => {
+            blocks.retain(|block| match block["type"].as_str() {
+                Some("text") => !block["text"].as_str().unwrap_or("").trim().is_empty(),
+                Some("tool_result" | "web_search_tool_result") => {
+                    !dropped.contains(block["tool_use_id"].as_str().unwrap_or(""))
+                }
+                _ => true,
+            });
+            !blocks.is_empty()
+        }
+        _ => true,
+    });
+    body["messages"] = Value::Array(ensure_trailing_user_turn(folded, last_role.as_deref()));
+}
+
+/// Haiku sebelum generasi 5 belum mengenal thinking adaptif dan `effort`. Versinya bisa di depan
+/// (`claude-3-5-haiku`) atau di belakang (`claude-haiku-4-5`); tanpa versi dianggap lama.
+fn is_old_haiku(model: &str) -> bool {
+    let model = model.to_ascii_lowercase();
+    let Some((before, after)) = model.split_once("haiku") else { return false };
+    let first_number = |text: &str| {
+        let digits: String = text
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse::<u32>().ok()
+    };
+    first_number(before).or_else(|| first_number(after)).is_none_or(|major| major < 5)
+}
+
+/// Satu langkah translasi mentah, tanpa perapian. Metadata dipindahkan keluar dari body.
+fn convert_raw(
+    translator: &super::Translator,
+    from: Format,
+    to: Format,
+    ctx: &RequestContext<'_>,
+    out: &mut TranslatedRequest,
+) -> Option<()> {
+    let mut body = match (from, to) {
+        (Format::Openai, Format::Claude) => openai_to_claude_request(ctx.model, &out.body, ctx.stream),
+        (Format::Claude, Format::Openai) => claude_to_openai_request(ctx.model, &out.body, ctx.stream),
+        _ => {
+            let step = RequestContext {
+                model: ctx.model,
+                body: &out.body,
+                stream: ctx.stream,
+                provider: ctx.provider,
+            };
+            let translated = translator.pairs.get(&(from, to))?.request(&step);
+            out.tool_name_map.extend(translated.tool_name_map);
+            translated.body
+        }
+    };
+    if let Some(map) = body.as_object_mut() {
+        if let Some(Value::Array(names)) = map.remove("_customToolNames") {
+            out.custom_tool_names
+                .extend(names.iter().filter_map(Value::as_str).map(str::to_string));
+        }
+        if let Some(Value::Object(names)) = map.remove("_toolNameMap") {
+            out.tool_name_map.extend(
+                names.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))),
+            );
+        }
+    }
+    out.body = body;
+    Some(())
 }
 
 /// Post-steps `chatCore.js` (226-238): `model = stripThinkingSuffix(...)`,
@@ -3446,11 +3482,12 @@ impl Pair for OpenaiToClaude {
             ctx.provider,
         );
         chat_core_post_steps(&mut body, ctx.model);
-        TranslatedRequest { body, tool_name_map: Default::default() }
+        TranslatedRequest { body, ..Default::default() }
     }
-    // ponytail: frame streaming openai→claude belum diport; butuh pemetaan
-    // message_delta → chat.completion.chunk + akumulasi thinking block.
-    // Port di Fase 4.
+
+    fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
+        super::to_claude_stream::openai_to_claude_frame(state, frame)
+    }
 }
 
 /// Pair claude → openai.
@@ -3467,7 +3504,7 @@ impl Pair for ClaudeToOpenai {
             ctx.provider,
         );
         chat_core_post_steps(&mut body, ctx.model);
-        TranslatedRequest { body, tool_name_map: Default::default() }
+        TranslatedRequest { body, ..Default::default() }
     }
 
     fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
@@ -3588,17 +3625,17 @@ mod tests {
 
     #[test]
     fn glob_match_pattern_is_case_insensitive() {
-        assert!(match_pattern("*claude*opus-4-6*", "claude-opus-4-6"));
-        assert!(match_pattern("*claude*opus-4-6*", "anthropic/CLAUDE-OPUS-4-6"));
-        assert!(!match_pattern("*claude*opus-4-6*", "claude-sonnet-4-6"));
-        assert!(match_pattern("claude-opus-4-6", "claude-opus-4-6"));
-        assert!(!match_pattern("claude-opus-4-6", "xclaude-opus-4-6"));
+        assert!(crate::capabilities::match_pattern("*claude*opus-4-6*", "claude-opus-4-6"));
+        assert!(crate::capabilities::match_pattern("*claude*opus-4-6*", "anthropic/CLAUDE-OPUS-4-6"));
+        assert!(!crate::capabilities::match_pattern("*claude*opus-4-6*", "claude-sonnet-4-6"));
+        assert!(crate::capabilities::match_pattern("claude-opus-4-6", "claude-opus-4-6"));
+        assert!(!crate::capabilities::match_pattern("claude-opus-4-6", "xclaude-opus-4-6"));
         // Pola keluarga (diagnostik capabilities): substring di tengah teks.
-        assert!(match_pattern("*claude*haiku-4*", "claude-haiku-4-5-20251001"));
-        assert!(match_pattern("*claude-3*", "claude-3-5-sonnet"));
-        assert!(!match_pattern("*claude*haiku-5*", "claude-haiku-4-5-20251001"));
-        assert!(match_pattern("*claude*", "claude-opus-4-6"));
-        assert!(match_pattern("*.6v", "glm-4.6v"));
+        assert!(crate::capabilities::match_pattern("*claude*haiku-4*", "claude-haiku-4-5-20251001"));
+        assert!(crate::capabilities::match_pattern("*claude-3*", "claude-3-5-sonnet"));
+        assert!(!crate::capabilities::match_pattern("*claude*haiku-5*", "claude-haiku-4-5-20251001"));
+        assert!(crate::capabilities::match_pattern("*claude*", "claude-opus-4-6"));
+        assert!(crate::capabilities::match_pattern("*.6v", "glm-4.6v"));
     }
 
     #[test]
@@ -3674,5 +3711,55 @@ mod tests {
         assert_eq!(messages[2]["tool_calls"][0]["function"]["name"], json!("get_weather"));
         assert!(messages[2].get("content").is_none());
         assert_eq!(messages[3]["content"], json!("sunny"));
+    }
+
+    #[test]
+    fn claude_passthrough_repairs_only_what_anthropic_rejects() {
+        let mut body = json!({
+            "model": "claude-haiku-4-5",
+            "thinking": { "type": "adaptive" },
+            "output_config": { "effort": "high" },
+            "metadata": { "user_id": "x" },
+            "messages": [
+                { "role": "user", "content": "satu" },
+                { "role": "system", "content": "pengingat" },
+                { "role": "assistant", "content": [
+                    { "type": "thinking", "thinking": "asing", "signature": "bukan-claude" },
+                    { "type": "server_tool_use", "id": "call_1", "name": "web", "input": {} },
+                    { "type": "tool_use", "id": "toolu_1", "name": "f", "input": {} }
+                ]},
+                { "role": "user", "content": [
+                    { "type": "tool_result", "tool_use_id": "call_1", "content": "x" },
+                    { "type": "tool_result", "tool_use_id": "toolu_1", "content": "ok" },
+                    { "type": "text", "text": " " }
+                ]}
+            ]
+        });
+        normalize_claude_passthrough(&mut body, "claude-haiku-4-5");
+        assert_eq!(body["thinking"]["type"], json!("enabled"));
+        assert!(body.get("output_config").is_none());
+        assert_eq!(body["metadata"]["user_id"], json!("x"));
+        assert_eq!(body["messages"][0]["content"][1]["text"], json!("pengingat"));
+        let assistant = body["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(assistant.len(), 2, "{assistant:?}");
+        assert_eq!(assistant[0]["type"], json!("thinking"));
+        assert_ne!(assistant[0]["thinking"], json!("asing"));
+        assert_eq!(body["messages"][2]["content"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn claude_passthrough_leaves_a_clean_body_alone() {
+        let body = json!({
+            "model": "claude-sonnet-5", "thinking": { "type": "adaptive" }, "output_config": { "effort": "high" },
+            "system": [{ "type": "text", "text": "s", "cache_control": { "type": "ephemeral" } }],
+            "messages": [{ "role": "user", "content": [{ "type": "text", "text": "a", "cache_control": { "type": "ephemeral" } }] }]
+        });
+        let mut out = body.clone();
+        normalize_claude_passthrough(&mut out, "claude-sonnet-5");
+        assert_eq!(out, body);
+        for old in ["claude-3-haiku-20240307", "claude-haiku-4-5", "claude-3-5-haiku", "haiku"] {
+            assert!(is_old_haiku(old), "{old}");
+        }
+        assert!(!is_old_haiku("claude-haiku-5-5") && !is_old_haiku("claude-opus-5"));
     }
 }

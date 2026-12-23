@@ -671,7 +671,7 @@ impl Pair for OpenaiToCommandcode {
             ctx.provider,
             intent.as_ref(),
         );
-        TranslatedRequest { body, tool_name_map: Default::default() }
+        TranslatedRequest { body, ..Default::default() }
     }
     // ponytail: frame streaming openai→commandcode belum diport (openai request
     // harus direkam ulang sebagai event AI SDK v5). Fase 4.
@@ -686,7 +686,7 @@ impl Pair for CommandcodeToOpenai {
         // trait butuh request → passthrough (idiom pasangan request-only).
         TranslatedRequest {
             body: ctx.body.clone(),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
 

@@ -5,7 +5,7 @@
 //! belum diport kelihatan sebagai `None`, bukan panic. Selama Fase 2, daftar ini bertambah
 //! satu baris per pasangan yang lulus golden test.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -25,8 +25,10 @@ pub mod openai_gemini;
 mod openai_responses;
 // pub: test emas `tests/golden_translator.rs` memakai helper pair-1 langsung.
 pub mod openai_claude;
+pub mod responses_stream;
 mod shared;
 mod shared_stream;
+pub mod to_claude_stream;
 
 /// Isi request yang sudah diterjemahkan plus metadata yang tidak boleh ikut ke upstream.
 #[derive(Clone, Debug, Default)]
@@ -35,6 +37,9 @@ pub struct TranslatedRequest {
     pub body: Value,
     /// Pemetaan nama tool yang diubah translator (mis. prefiks OAuth Claude).
     pub tool_name_map: HashMap<String, String>,
+    /// Nama tool `custom` milik klien Responses; di wire chat mereka menyamar sebagai function,
+    /// jadi responsnya harus dikembalikan sebagai `custom_tool_call`.
+    pub custom_tool_names: HashSet<String>,
 }
 
 /// Arah translasi satu frame SSE upstream → klien.
@@ -87,6 +92,14 @@ pub struct StreamState {
     pub finish_reason_sent: bool,
     /// State tambahan kiro→claude (blok thinking/tool), dibuat saat frame pertama.
     pub kiro_claude: Option<Box<kiro::KiroClaudeState>>,
+    /// Jam stream (epoch ms) untuk id dan `created` cadangan.
+    pub now_ms: u64,
+    pub custom_tool_names: HashSet<String>,
+    pub to_claude: to_claude_stream::ToClaudeState,
+    pub to_responses: responses_stream::ToResponsesState,
+    pub from_responses: responses_stream::FromResponsesState,
+    /// State hop kedua (openai → klien) saat pasangan langsung tidak ada.
+    pub hop: Option<Box<StreamState>>,
 }
 
 /// Translator untuk satu pasangan format.
@@ -182,7 +195,8 @@ impl Translator {
         self.pairs.is_empty()
     }
 
-    /// Translasi request. `Ok(None)` berarti pasangan belum diport.
+    /// Translasi request lewat pasangan terdaftar saja. `None` berarti tidak ada pasangan
+    /// langsung; jalur chat memakai [`Self::translate_chat_request`] yang bisa lewat OpenAI.
     pub fn translate_request(
         &self,
         from: Format,
@@ -192,14 +206,32 @@ impl Translator {
         if from == to {
             return Some(TranslatedRequest {
                 body: ctx.body.clone(),
-                tool_name_map: HashMap::new(),
+                ..Default::default()
             });
         }
         self.pairs.get(&(from, to)).map(|pair| pair.request(ctx))
     }
 
-    /// Translasi satu frame stream lewat pasangan terdaftar. `Ok(None)` berarti
-    /// pasangan belum diport atau frame dibuang.
+    /// `translateRequest` lengkap untuk jalur chat: normalisasi, translasi (langsung atau lewat
+    /// OpenAI), thinking, lalu perapian per format tujuan. `None` bila arah itu tidak didukung.
+    pub fn translate_chat_request(
+        &self,
+        from: Format,
+        to: Format,
+        ctx: &RequestContext<'_>,
+    ) -> Option<TranslatedRequest> {
+        openai_claude::translate_chat_request(self, from, to, ctx)
+    }
+
+    /// Bisakah respons `from` dikirim ke klien `to`?
+    pub fn can_translate_frames(&self, from: Format, to: Format) -> bool {
+        from == to
+            || self.has(from, to)
+            || (self.has(from, Format::Openai) && self.has(Format::Openai, to))
+    }
+
+    /// Translasi satu frame stream. `None` berarti frame dibuang atau arahnya tidak didukung.
+    /// `Value::Null` menandai akhir stream.
     pub fn translate_frame(
         &self,
         from: Format,
@@ -210,7 +242,31 @@ impl Translator {
         if from == to {
             return Some(vec![frame.clone()]);
         }
-        self.pairs.get(&(from, to)).and_then(|pair| pair.frame(state, frame))
+        if let Some(pair) = self.pairs.get(&(from, to)) {
+            return pair.frame(state, frame);
+        }
+
+        let first = self.pairs.get(&(from, Format::Openai))?;
+        let second = self.pairs.get(&(Format::Openai, to))?;
+        let chunks = first.frame(state, frame).unwrap_or_default();
+        let mut hop = state.hop.take().unwrap_or_else(|| {
+            Box::new(StreamState {
+                model: state.model.clone(),
+                tool_name_map: state.tool_name_map.clone(),
+                custom_tool_names: state.custom_tool_names.clone(),
+                now_ms: state.now_ms,
+                ..Default::default()
+            })
+        });
+        let mut out = Vec::new();
+        for chunk in chunks.iter().filter(|c| !c.is_null()) {
+            out.extend(second.frame(&mut hop, chunk).unwrap_or_default());
+        }
+        if frame.is_null() {
+            out.extend(second.frame(&mut hop, &Value::Null).unwrap_or_default());
+        }
+        state.hop = Some(hop);
+        (!out.is_empty()).then_some(out)
     }
 }
 

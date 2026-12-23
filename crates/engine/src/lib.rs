@@ -4,6 +4,7 @@
 //! 9router diport di sini sebagai fungsi murni supaya bisa diuji tanpa boot server dan
 //! tanpa jaringan. Aplikasi Laravel hanya memanggil engine dari handler HTTP.
 
+pub mod capabilities;
 pub mod chat_core;
 pub mod config;
 pub mod executor;

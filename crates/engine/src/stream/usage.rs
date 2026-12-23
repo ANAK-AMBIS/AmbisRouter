@@ -32,7 +32,7 @@ pub fn has_valid_usage(usage: Option<&Value>) -> bool {
     }
     VALID_TOKEN_FIELDS
         .iter()
-        .any(|field| usage.get(*field).and_then(Value::as_u64).map(|v| v > 0).unwrap_or(false))
+        .any(|field| usage.get(*field).and_then(Value::as_f64).is_some_and(|v| v > 0.0))
 }
 
 /// `normalizeUsage` — salin field token angka + nested details, buang invalid.
@@ -47,7 +47,7 @@ fn normalize_usage(usage: &Value) -> Option<Value> {
             Value::Number(n) => {
                 if let Some(f) = n.as_f64() {
                     if f.is_finite() {
-                        out.insert(key.to_string(), json!(f));
+                        out.insert(key.to_string(), token_number(f));
                     }
                 }
             }
@@ -110,7 +110,7 @@ pub fn extract_usage(chunk: &Value) -> Option<Value> {
 
     // OpenAI Responses: response.completed / response.done.
     let t = chunk["type"].as_str();
-    if (t == Some("response.completed") || t == Some("response.done"))
+    if matches!(t, Some("response.completed" | "response.done" | "response.incomplete"))
         && chunk["response"]["usage"].is_object()
     {
         let usage = &chunk["response"]["usage"];

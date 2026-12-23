@@ -56,8 +56,10 @@ fn gemini_to_openai_stream_matches_reference_chunks_with_buffer_usage() {
     let out = run_translate("gemini", "openai", &lines);
     let vals: Vec<Value> = out.iter().filter_map(|s| sse_value(s)).collect();
 
-    // Snapshot referensi: role, reasoning, content, tool_calls, finish.
-    assert_eq!(vals.len(), 5, "frames: {out:#?}");
+    // Snapshot referensi: role, reasoning, content, tool_calls, finish. Sengaja beda dari
+    // referensi: klien OpenAI selalu menerima `[DONE]`, apa pun provider di belakangnya.
+    assert_eq!(vals.len(), 6, "frames: {out:#?}");
+    assert_eq!(vals[5], json!({ "done": true }));
     assert_eq!(vals[0]["choices"][0]["delta"]["role"], json!("assistant"));
     assert_eq!(vals[1]["choices"][0]["delta"]["reasoning_content"], json!("thinking part"));
     assert_eq!(vals[2]["choices"][0]["delta"]["content"], json!("Answer"));

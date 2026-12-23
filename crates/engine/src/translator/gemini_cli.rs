@@ -39,7 +39,7 @@ impl Pair for OpenaiToGeminiCli {
             "agent-00000000-0000-0000-0000-000000000000",
         );
         apply_thinking("gemini-cli", ctx.model, &mut envelope, ctx.provider, intent.as_ref());
-        TranslatedRequest { body: envelope, tool_name_map: Default::default() }
+        TranslatedRequest { body: envelope, ..Default::default() }
     }
     // ponytail: frame streaming openai→gemini-cli belum diport. Fase 4.
 }
@@ -54,7 +54,7 @@ impl Pair for GeminiCliToOpenai {
         // Pair trait butuh request → passthrough (idiom pasangan request-only).
         TranslatedRequest {
             body: ctx.body.clone(),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
 

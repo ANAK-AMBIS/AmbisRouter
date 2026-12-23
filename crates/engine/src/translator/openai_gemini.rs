@@ -1595,7 +1595,7 @@ impl Pair for OpenaiToGemini {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: openai_to_gemini_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
 }
@@ -1607,7 +1607,7 @@ impl Pair for OpenaiToVertex {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: openai_to_vertex_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
 }
@@ -1697,7 +1697,7 @@ impl Pair for GeminiToOpenai {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: self.request_body(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -1819,6 +1819,8 @@ pub fn register_pairs(translator: &mut super::Translator) {
     translator.register(Format::Openai, Format::Gemini, Box::new(OpenaiToGemini));
     translator.register(Format::Openai, Format::Vertex, Box::new(OpenaiToVertex));
     translator.register(Format::Gemini, Format::Openai, Box::new(GeminiToOpenai));
+    // Respons Vertex berbentuk sama dengan Gemini.
+    translator.register(Format::Vertex, Format::Openai, Box::new(GeminiToOpenai));
 }
 
 #[cfg(test)]

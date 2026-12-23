@@ -521,7 +521,7 @@ impl Pair for AntigravityToOpenai {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: antigravity_to_openai_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
     fn frame(&self, state: &mut super::StreamState, frame: &Value) -> Option<Vec<Value>> {
@@ -538,7 +538,7 @@ impl Pair for OpenaiToAntigravity {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: openai_to_antigravity_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
     // ponytail: frame streaming openai→antigravity (envelope GenerateAssistantResponse)

@@ -83,6 +83,53 @@ fn proxy_config_from_pool_shapes() {
     assert_eq!(ProxyConfig::from_pool(&json!(42)), ProxyConfig::default());
 }
 
+#[test]
+fn url_protocol_keeps_the_colon() {
+    assert_eq!(url_protocol("HTTPS://api.openai.com/v1").as_deref(), Some("https:"));
+    assert_eq!(url_protocol("http://localhost").as_deref(), Some("http:"));
+    assert_eq!(url_protocol("localhost"), None);
+}
+
+#[test]
+fn proxy_userinfo_is_split_and_decoded() {
+    assert_eq!(
+        split_proxy_userinfo("http://budi:p%40ss%3A1@proxy.local:3128"),
+        ("http://proxy.local:3128/".into(), "budi".into(), "p@ss:1".into())
+    );
+    assert_eq!(
+        split_proxy_userinfo("http://proxy.local:3128"),
+        ("http://proxy.local:3128".into(), String::new(), String::new())
+    );
+}
+
+#[test]
+fn proxy_route_follows_the_connection_pool() {
+    let pools = [
+        json!({ "id": "a", "proxyUrl": "10.0.0.1:8080", "isActive": true, "strictProxy": true, "type": "http" }),
+        json!({ "id": "mati", "proxyUrl": "10.0.0.2:8080", "isActive": false, "strictProxy": true }),
+        json!({ "id": "santai", "proxyUrl": "10.0.0.2:8080", "isActive": false }),
+        json!({ "id": "relay", "proxyUrl": "https://relay.example", "isActive": true, "type": "deno" }),
+    ];
+    let route = |psd| ProxyRoute::for_connection(&psd, &pools);
+    assert!(matches!(
+        route(json!({ "proxyPoolId": "a" })),
+        ProxyRoute::Proxy { config, strict: true } if config.url == "10.0.0.1:8080"
+    ));
+    // Pool wajib yang mati tidak boleh diam-diam keluar lewat IP asli.
+    assert!(matches!(route(json!({ "proxyPoolId": "mati" })), ProxyRoute::Refused(_)));
+    assert_eq!(route(json!({ "proxyPoolId": "santai" })), ProxyRoute::Direct);
+    assert_eq!(route(json!({ "proxyPoolId": "__none__" })), ProxyRoute::Direct);
+    assert_eq!(
+        route(json!({ "proxyPoolId": "relay" })),
+        ProxyRoute::Relay { url: "https://relay.example".into() }
+    );
+    assert!(matches!(
+        route(json!({ "connectionProxyEnabled": true, "connectionProxyUrl": "p:1", "connectionNoProxy": "x.id" })),
+        ProxyRoute::Proxy { config, strict: false } if config.no_proxy == ["x.id"]
+    ));
+    assert_eq!(route(json!({})), ProxyRoute::Direct);
+}
+
 // ─── parse_sse_frames ───────────────────────────────────────────────────────
 
 #[test]

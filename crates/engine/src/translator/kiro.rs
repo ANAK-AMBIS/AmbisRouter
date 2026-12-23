@@ -767,7 +767,7 @@ fn build_kiro_payload(
             tool_name_map.insert(sanitized.clone(), original.clone());
         }
     }
-    Some(TranslatedRequest { body: Value::Object(payload), tool_name_map })
+    Some(TranslatedRequest { body: Value::Object(payload), tool_name_map, ..Default::default() })
 }
 
 fn agentic_system_prompt() -> String {
@@ -1410,7 +1410,7 @@ impl Pair for OpenaiToKiro {
         // referensi); body null + tool_name_map kosong adalah sinyal 400 tanpa
         // upstream call.
         build_kiro_payload(ctx.model, ctx.body, &Value::Null, converted, None)
-            .unwrap_or(TranslatedRequest { body: Value::Null, tool_name_map: HashMap::new() })
+            .unwrap_or(TranslatedRequest { body: Value::Null, ..Default::default() })
     }
 
     fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
@@ -1432,7 +1432,7 @@ impl Pair for ClaudeToKiro {
         let converted = convert_claude_messages(&messages, ctx.model);
         let system_extra = extract_claude_system_text(ctx.body.get("system"));
         build_kiro_payload(ctx.model, ctx.body, &Value::Null, converted, Some(system_extra))
-            .unwrap_or(TranslatedRequest { body: Value::Null, tool_name_map: HashMap::new() })
+            .unwrap_or(TranslatedRequest { body: Value::Null, ..Default::default() })
     }
 }
 
@@ -1443,7 +1443,7 @@ impl Pair for KiroToOpenai {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         // ponytail: pasangan ini hanya mengubah frame respons; body diteruskan
         // apa adanya seperti pasangan tanpa translasi request di referensi.
-        TranslatedRequest { body: ctx.body.clone(), tool_name_map: HashMap::new() }
+        TranslatedRequest { body: ctx.body.clone(), ..Default::default() }
     }
 
     fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
@@ -1457,7 +1457,7 @@ pub struct KiroToClaude;
 impl Pair for KiroToClaude {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         // ponytail: hanya translasi frame; body diteruskan apa adanya.
-        TranslatedRequest { body: ctx.body.clone(), tool_name_map: HashMap::new() }
+        TranslatedRequest { body: ctx.body.clone(), ..Default::default() }
     }
 
     fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {

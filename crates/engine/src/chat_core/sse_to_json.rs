@@ -1,14 +1,7 @@
 //! SSE→JSON handler — port `open-sse/handlers/chatCore/sseToJsonHandler.js` (Fase 4C-D).
 //! Murni: accumulate SSE mentah → JSON body (Responses ATAU chat.completion).
 
-use std::collections::HashMap;
-
-use serde_json::{json, Map, Value};
-
-use crate::chat_core::response_translate::{
-    chat_completion_to_responses, convert_responses_stream_to_json, open_ai_completion_to_claude_message,
-};
-use crate::wire::Format;
+use serde_json::{json, Value};
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -78,6 +71,14 @@ fn merge_openai_chunk(acc: &mut Value, chunk: &Value) {
     }
 }
 
+/// Tambahkan teks ke `Value::String` di tempat, tanpa menyalin ulang isinya.
+fn append_str(slot: &mut Value, text: &str) {
+    match slot {
+        Value::String(existing) => existing.push_str(text),
+        other => *other = Value::String(text.to_owned()),
+    }
+}
+
 /// `parseSSEToOpenAIResponse` — accumulate SSE → OpenAI chat.completion JSON.
 pub fn parse_sse_to_openai_response(raw_sse: &str) -> Value {
     let mut acc = json!({
@@ -122,59 +123,4 @@ pub fn parse_sse_to_openai_response(raw_sse: &str) -> Value {
         }
     }
     acc
-}
-
-/// `chatCompletionToResponses` wrapper — sseToJson: chat.completion → Responses output.
-pub fn chat_completion_to_responses_json(
-    response_body: &Value,
-    custom_tool_names: Option<&HashMap<String, String>>,
-) -> Value {
-    chat_completion_to_responses(response_body, custom_tool_names)
-}
-
-/// `handleForcedSSEToJson` — accumulate SSE mentah → JSON body untuk klien.
-///
-/// - `provider_format == OpenaiResponses` (codex): konversi Responses stream → JSON
-///   Responses object (`convertResponsesStreamToJson`).
-/// - selainnya (chat completions upstream): accumulate → chat.completion, lalu
-///   translate per client_format: responses → chatCompletionToResponses,
-///   claude → openAICompletionToClaudeMessage, else passthrough.
-pub fn handle_forced_sse_to_json(
-    raw_sse: &str,
-    provider_format: Format,
-    client_format: Format,
-    custom_tool_names: Option<&HashMap<String, String>>,
-) -> Value {
-    if provider_format == Format::OpenaiResponses {
-        return convert_responses_stream_to_json(raw_sse);
-    }
-
-    let parsed = parse_sse_to_openai_response(raw_sse);
-    match client_format {
-        Format::OpenaiResponses => chat_completion_to_responses(&parsed, custom_tool_names),
-        Format::Claude => open_ai_completion_to_claude_message(&parsed),
-        _ => parsed,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_sse_accumulates_text_and_finish() {
-        let sse = "data: {\"id\":\"a\",\"model\":\"m\",\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"}}]}\n\n\
-                   data: {\"choices\":[{\"delta\":{\"content\":\" there\"},\"finish_reason\":\"stop\"}]}\n\n\
-                   data: [DONE]\n\n";
-        let body = parse_sse_to_openai_response(sse);
-        assert_eq!(body["choices"][0]["message"]["content"], json!("hi there"));
-        assert_eq!(body["choices"][0]["finish_reason"], json!("stop"));
-    }
-}
-/// Tambahkan teks ke `Value::String` di tempat (O(1) amortized), alih-alih menyalin ulang.
-fn append_str(slot: &mut Value, text: &str) {
-    match slot {
-        Value::String(existing) => existing.push_str(text),
-        other => *other = Value::String(text.to_owned()),
-    }
 }

@@ -26,11 +26,8 @@ pub fn parse_sse_line(line: &str, format: Format) -> Option<Value> {
         return None;
     }
 
-    // Standar SSE: "data: {...}". charCodeAt(0) !== 100 ('d').
-    if !line.starts_with('d') {
-        return None;
-    }
-    let data = line[5..].trim();
+    // Standar SSE: "data: {...}".
+    let data = line.strip_prefix("data:")?.trim();
     if data == "[DONE]" {
         return Some(json!({ "done": true }));
     }

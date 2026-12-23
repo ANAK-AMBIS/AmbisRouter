@@ -377,7 +377,7 @@ impl Pair for OpenaiToOllama {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: openai_to_ollama_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: HashMap::new(),
+            ..Default::default()
         }
     }
 }
@@ -388,7 +388,7 @@ pub struct OllamaToOpenai;
 impl Pair for OllamaToOpenai {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         // ponytail: hanya translasi frame; body diteruskan apa adanya.
-        TranslatedRequest { body: ctx.body.clone(), tool_name_map: HashMap::new() }
+        TranslatedRequest { body: ctx.body.clone(), ..Default::default() }
     }
 
     fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {

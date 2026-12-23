@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{Pair, RequestContext, TranslatedRequest};
+use super::{Pair, RequestContext, StreamState, TranslatedRequest};
 use crate::wire::Format;
 
 // ===== batas & konstanta dari referensi =====
@@ -780,11 +780,13 @@ impl Pair for ResponsesToOpenai {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: openai_responses_to_openai_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
-    // ponytail: frame streaming responses→openai belum diport; butuh akumulasi
-    // reasoning/tool_call per-stream di StreamState. Port di Fase 4.
+
+    fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
+        super::responses_stream::responses_to_openai_frame(state, frame)
+    }
 }
 
 /// Pair openai → openai-responses.
@@ -794,11 +796,13 @@ impl Pair for OpenaiToResponses {
     fn request(&self, ctx: &RequestContext<'_>) -> TranslatedRequest {
         TranslatedRequest {
             body: openai_to_openai_responses_request(ctx.model, ctx.body, ctx.stream),
-            tool_name_map: Default::default(),
+            ..Default::default()
         }
     }
-    // ponytail: frame streaming openai→responses (event response.output_text.delta,
-    // response.completed, dst.) belum diport; butuh state id event + usage. Fase 4.
+
+    fn frame(&self, state: &mut StreamState, frame: &Value) -> Option<Vec<Value>> {
+        super::responses_stream::openai_to_responses_frame(state, frame)
+    }
 }
 
 /// Daftarkan kedua arah ke registry.

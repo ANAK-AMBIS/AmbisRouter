@@ -78,6 +78,13 @@ impl Provider {
             .or_else(|| self.transports.first()?.get("format")?.as_str())
     }
 
+    /// Upstream hanya mau menjawab sebagai stream.
+    pub fn force_stream(&self) -> bool {
+        self.force_streaming
+            || self.requires_streaming
+            || self.transport.get("forceStream").and_then(serde_json::Value::as_bool) == Some(true)
+    }
+
     /// Nama tampilan yang dipakai dashboard.
     pub fn display_name(&self) -> &str {
         self.display
@@ -105,6 +112,14 @@ pub struct ProviderModel {
     pub upstream_model_id: Option<String>,
     #[serde(default)]
     pub kind: Option<String>,
+    /// Format wire khusus model ini, bila beda dari providernya.
+    #[serde(rename = "targetFormat", default)]
+    pub target_format: Option<String>,
+    /// Format yang diterima model ini di provider multi-endpoint.
+    #[serde(rename = "supportedFormats", default)]
+    pub supported_formats: Vec<String>,
+    #[serde(rename = "thinkingLevels", default)]
+    pub thinking_levels: Vec<String>,
 }
 
 /// Bentuk file `assets/registry.json`.
@@ -169,8 +184,9 @@ impl Registry {
 
     /// Lookup lewat `id`, alias, uiAlias, atau alias tambahan.
     pub fn get(&self, id_or_alias: &str) -> Option<&Provider> {
-        self.by_key
+        self.by_id
             .get(id_or_alias)
+            .or_else(|| self.by_key.get(id_or_alias))
             .map(|index| &self.providers[*index])
     }
 

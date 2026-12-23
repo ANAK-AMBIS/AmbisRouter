@@ -13,6 +13,7 @@ use super::helpers::format_sse;
 const OPENAI_RESPONSES_TERMINAL_EVENTS: &[&str] = &[
     "response.completed",
     "response.done",
+    "response.incomplete",
     "response.failed",
     "error",
 ];

@@ -56,6 +56,11 @@ pub struct ProxyConfig {
 }
 
 impl ProxyConfig {
+    /// Tanpa proxy apa pun, termasuk yang dari env.
+    pub fn direct() -> Self {
+        Self { enabled: true, url: "direct".into(), no_proxy: vec!["*".into()], ..Default::default() }
+    }
+
     /// Gabungan `resolveConnectionProxyUrl` + `getEnvProxyUrl` untuk satu target:
     /// proxy eksplisit dulu; kalau tidak aktif, jatuh ke env. Hasil keduanya tetap
     /// lolos filter NO_PROXY (`shouldBypassByNoProxy` menang di kedua jalur).
@@ -76,8 +81,7 @@ impl ProxyConfig {
 
     /// Ambil dari pool runtime (`proxyPools`, bentuk `serde_json::Value`).
     /// Bentuk fleksibel: string proxy mentah, atau objek
-    /// `{enabled,url,noProxy|no_proxy,username,password}`.
-    /// ponytail: skema pool DB belum dikontrakkan (Fase 4) — sesuaikan di sini saat final.
+    /// `{isActive|enabled, proxyUrl|url, noProxy|no_proxy, username, password}`.
     pub fn from_pool(pool: &Value) -> ProxyConfig {
         match pool {
             Value::String(s) => ProxyConfig {
@@ -104,12 +108,14 @@ impl ProxyConfig {
                 };
                 let enabled = map
                     .get("enabled")
+                    .or_else(|| map.get("isActive"))
                     .or_else(|| map.get("connectionProxyEnabled"))
                     .and_then(Value::as_bool)
-                    .unwrap_or_else(|| !get_str(&["url", "connectionProxyUrl"]).is_empty());
+                    .unwrap_or(true)
+                    && !get_str(&["url", "proxyUrl", "connectionProxyUrl"]).is_empty();
                 ProxyConfig {
                     enabled,
-                    url: get_str(&["url", "connectionProxyUrl"]),
+                    url: get_str(&["url", "proxyUrl", "connectionProxyUrl"]),
                     no_proxy: split_no_proxy(&no_proxy_raw),
                     username: get_str(&["username", "user"]),
                     password: get_str(&["password", "pass"]),
@@ -117,6 +123,58 @@ impl ProxyConfig {
             }
             _ => ProxyConfig::default(),
         }
+    }
+}
+
+/// Jalan keluar satu koneksi: langsung, lewat proxy, atau lewat relay milik pengguna.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ProxyRoute {
+    /// Tanpa proxy khusus; proxy dari env tetap berlaku.
+    #[default]
+    Direct,
+    /// `strict` berarti request tidak boleh keluar lewat IP asli walau proxy-nya mati.
+    Proxy { config: ProxyConfig, strict: bool },
+    /// Relay vercel/cloudflare/deno/netlify: request dikirim ke relay, tujuan asli di header.
+    Relay { url: String },
+    /// Pool wajib dipakai tetapi tidak bisa dipakai.
+    Refused(String),
+}
+
+impl ProxyRoute {
+    /// `resolveConnectionProxyConfig`: pool koneksi, lalu proxy lama milik koneksi, lalu langsung.
+    pub fn for_connection(provider_specific_data: &Value, pools: &[Value]) -> Self {
+        let text = |v: &Value, key: &str| v[key].as_str().unwrap_or("").trim().to_string();
+        let pool_id = text(provider_specific_data, "proxyPoolId");
+        let mut strict = false;
+        if !pool_id.is_empty() && pool_id != "__none__" {
+            if let Some(pool) = pools.iter().find(|p| p["id"].as_str() == Some(&pool_id)) {
+                strict = pool["strictProxy"].as_bool() == Some(true);
+                let config = ProxyConfig::from_pool(pool);
+                if config.enabled {
+                    return match pool["type"].as_str() {
+                        Some("vercel" | "cloudflare" | "deno" | "netlify") => {
+                            Self::Relay { url: config.url }
+                        }
+                        _ => Self::Proxy { config, strict },
+                    };
+                }
+            }
+        }
+        if provider_specific_data["connectionProxyEnabled"].as_bool() == Some(true) {
+            let config = ProxyConfig::from_pool(&serde_json::json!({
+                "url": provider_specific_data["connectionProxyUrl"],
+                "noProxy": provider_specific_data["connectionNoProxy"],
+            }));
+            if config.enabled {
+                return Self::Proxy { config, strict };
+            }
+        }
+        if strict {
+            return Self::Refused(
+                "Proxy pool koneksi ini wajib dipakai, tetapi pool-nya mati atau tanpa alamat".into(),
+            );
+        }
+        Self::Direct
     }
 }
 
@@ -208,7 +266,7 @@ fn host_of(target_url: &str) -> Option<String> {
 /// Protokol URL (`new URL(url).protocol`), mis. `https:`.
 fn url_protocol(target_url: &str) -> Option<String> {
     let idx = target_url.find("://")?;
-    Some(target_url[..=idx + 2].to_lowercase())
+    Some(target_url[..=idx].to_lowercase())
 }
 
 /// `normalizeProxyUrl` — izinkan `host:port` mentah dengan menambah `http://`;
@@ -285,12 +343,88 @@ impl ReqwestClient {
         let body = response
             .text()
             .await
-            .map_err(|e| TransportError::Request(e.to_string()))?;
+            .map_err(|e| TransportError::Request(describe_reqwest_error(e)))?;
         Ok(FetchResponse { status, headers, body_text: body })
     }
 
     /// `proxyAwareFetch` versi streaming: body upstream jadi `UpstreamStream`
     /// (decode UTF-8 inkremental + backpressure `mpsc::channel(32)`).
+    /// `proxyAwareFetch` lengkap: ikuti [`ProxyRoute`] koneksi. Proxy yang tidak `strict` dan
+    /// gagal dihubungi jatuh ke jalur langsung, seperti referensi.
+    pub async fn fetch_via(
+        &self,
+        mut req: FetchRequest,
+        route: &ProxyRoute,
+    ) -> Result<UpstreamStream, TransportError> {
+        match route {
+            ProxyRoute::Direct => self.fetch_stream(req, None).await,
+            ProxyRoute::Refused(reason) => Err(TransportError::Request(reason.clone())),
+            ProxyRoute::Relay { url } => {
+                let target = reqwest::Url::parse(&req.url)
+                    .map_err(|e| TransportError::Request(format!("URL provider tidak sah: {e}")))?;
+                let path = match target.query() {
+                    Some(query) => format!("{}?{query}", target.path()),
+                    None => target.path().to_string(),
+                };
+                req.headers.push(("x-relay-target".into(), target.origin().ascii_serialization()));
+                req.headers.push(("x-relay-path".into(), path));
+                req.url = url.clone();
+                self.fetch_stream(req, None).await
+            }
+            ProxyRoute::Proxy { config, strict } => {
+                match self.fetch_stream(req.clone(), Some(config)).await {
+                    Err(error) if *strict => Err(TransportError::Request(format!(
+                        "Proxy wajib dipakai tetapi gagal: {error}"
+                    ))),
+                    Err(_) => self.fetch_stream(req, Some(&ProxyConfig::direct())).await,
+                    ok => ok,
+                }
+            }
+        }
+    }
+
+    /// Seperti [`Self::fetch_via`] untuk request `reqwest` apa pun, termasuk body dan jawaban biner.
+    pub async fn execute_via(
+        &self,
+        mut request: reqwest::Request,
+        route: &ProxyRoute,
+    ) -> Result<reqwest::Response, TransportError> {
+        let (proxy, backup) = match route {
+            ProxyRoute::Direct => (None, None),
+            ProxyRoute::Refused(reason) => return Err(TransportError::Request(reason.clone())),
+            ProxyRoute::Relay { url } => {
+                let bad = || TransportError::Request("alamat relay atau tujuan tidak sah".into());
+                let target = request.url().clone();
+                let path = match target.query() {
+                    Some(query) => format!("{}?{query}", target.path()),
+                    None => target.path().to_string(),
+                };
+                let headers = request.headers_mut();
+                headers.insert(
+                    "x-relay-target",
+                    target.origin().ascii_serialization().parse().map_err(|_| bad())?,
+                );
+                headers.insert("x-relay-path", path.parse().map_err(|_| bad())?);
+                *request.url_mut() = url.parse().map_err(|_| bad())?;
+                (None, None)
+            }
+            ProxyRoute::Proxy { config, strict } => {
+                (Some(config.clone()), if *strict { None } else { request.try_clone() })
+            }
+        };
+        let send = |request: reqwest::Request, proxy: Option<ProxyConfig>| async move {
+            let allow_private = crate::ssrf::allow_private_upstreams_from_env();
+            crate::ssrf::validate_upstream_url(request.url().as_str(), allow_private)
+                .map_err(|e| TransportError::Request(e.to_string()))?;
+            let (client, _) = self.client_for(request.url().as_str(), proxy.as_ref(), allow_private)?;
+            client.execute(request).await.map_err(map_reqwest_error)
+        };
+        match (send(request, proxy).await, backup) {
+            (Err(_), Some(request)) => send(request, Some(ProxyConfig::direct())).await,
+            (result, _) => result,
+        }
+    }
+
     pub async fn fetch_stream(
         &self,
         req: FetchRequest,
@@ -321,23 +455,76 @@ impl ReqwestClient {
             Some(cfg) => cfg.resolve_for(target_url),
             None => from_env().resolve_for(target_url),
         };
+        // `http://user:sandi@host` dipisah dulu: sandi masuk header proxy, bukan URL.
+        let (proxy_url, mut user, mut password) = match proxy_url {
+            Some(url) => {
+                let (url, user, password) = split_proxy_userinfo(&url);
+                (Some(url), user, password)
+            }
+            None => (None, String::new(), String::new()),
+        };
         if let Some(p_url) = &proxy_url {
             crate::ssrf::validate_upstream_url(p_url, allow_private)
                 .map_err(|e| TransportError::Request(format!("proxy URL ditolak: {e}")))?;
+            if let Some(cfg) = proxy.filter(|cfg| user.is_empty() && !cfg.username.is_empty()) {
+                user = cfg.username.clone();
+                password = cfg.password.clone();
+            }
         }
-        let client = cached_client(proxy_url.as_deref(), proxy, allow_private)?;
+        let client = cached_client(proxy_url.as_deref(), &user, &password, allow_private)?;
         Ok((client, proxy_url))
     }
+}
+
+/// Pisahkan userinfo dari URL proxy, dengan `%xx` dikembalikan ke karakter aslinya.
+fn split_proxy_userinfo(proxy_url: &str) -> (String, String, String) {
+    let plain = || (proxy_url.to_string(), String::new(), String::new());
+    let Ok(mut url) = reqwest::Url::parse(proxy_url) else { return plain() };
+    if url.username().is_empty() && url.password().is_none() {
+        return plain();
+    }
+    let user = percent_decode(url.username());
+    let password = percent_decode(url.password().unwrap_or(""));
+    if url.set_username("").is_err() || url.set_password(None).is_err() {
+        return plain();
+    }
+    (url.to_string(), user, password)
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| text.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(bytes[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Timeout connect reqwest jadi `ConnectTimeout`; error lain jadi `Request`
 /// (dua-duanya retryable di lapisan atas, seperti base.js).
 fn map_reqwest_error(e: reqwest::Error) -> TransportError {
     if e.is_timeout() {
-        TransportError::ConnectTimeout(FETCH_CONNECT_TIMEOUT_MS_DEFAULT)
+        TransportError::ConnectTimeout(fetch_connect_timeout_ms())
     } else {
-        TransportError::Request(e.to_string())
+        TransportError::Request(describe_reqwest_error(e))
     }
+}
+
+/// Pesan error beserta sebab terdalamnya. URL dibuang karena bisa memuat API key (`?key=`).
+fn describe_reqwest_error(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let mut cause: &dyn std::error::Error = &e;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    let (message, detail) = (e.to_string(), cause.to_string());
+    if message == detail { message } else { format!("{message}: {detail}") }
 }
 
 fn headers_to_vec(headers: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
@@ -347,14 +534,15 @@ fn headers_to_vec(headers: &reqwest::header::HeaderMap) -> Vec<(String, String)>
         .collect()
 }
 
-/// Cache klien per-proxy: key = proxy::insecure::auth-user, value = klien jadi.
+/// Cache klien per-proxy: key = proxy, TLS longgar, dan auth proxy; value = klien jadi.
 /// Hit di-clone (murah, Arc internal) supaya connection pool & DNS cache dipakai
 /// ulang antar request. Evict oldest saat penuh — persis `getDispatcher`.
 static CLIENT_CACHE: OnceLock<Mutex<HashMap<String, (reqwest::Client, Instant)>>> = OnceLock::new();
 
 fn cached_client(
     proxy_url: Option<&str>,
-    proxy: Option<&ProxyConfig>,
+    user: &str,
+    password: &str,
     allow_private: bool,
 ) -> Result<reqwest::Client, TransportError> {
     // ponytail: insecure TLS via env AMBIS_INSECURE_TLS=1 (fallback sertself-signed
@@ -362,13 +550,9 @@ fn cached_client(
     let insecure = std::env::var("AMBIS_INSECURE_TLS")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
-    let auth_user = proxy.map(|p| p.username.as_str()).unwrap_or("");
     let key = format!(
-        "{}::{}::{}::{}",
+        "{}::{insecure}::{user}::{password}::{allow_private}",
         proxy_url.unwrap_or("direct"),
-        insecure,
-        auth_user,
-        allow_private
     );
 
     let map = CLIENT_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -390,14 +574,15 @@ fn cached_client(
             None => break,
         }
     }
-    let client = build_client(proxy_url, proxy, insecure, allow_private)?;
+    let client = build_client(proxy_url, user, password, insecure, allow_private)?;
     guard.insert(key, (client.clone(), Instant::now()));
     Ok(client)
 }
 
 fn build_client(
     proxy_url: Option<&str>,
-    proxy: Option<&ProxyConfig>,
+    user: &str,
+    password: &str,
     insecure: bool,
     allow_private: bool,
 ) -> Result<reqwest::Client, TransportError> {
@@ -414,11 +599,8 @@ fn build_client(
                 .map_err(|e| TransportError::Request(format!("invalid proxy url: {e}")))?;
             let mut req_proxy = reqwest::Proxy::all(parsed)
                 .map_err(|e| TransportError::Request(format!("invalid proxy: {e}")))?;
-            // Auth dari ProxyConfig (referensi `proxyOptions.username/password`).
-            if let Some(cfg) = proxy {
-                if !cfg.username.is_empty() {
-                    req_proxy = req_proxy.basic_auth(&cfg.username, &cfg.password);
-                }
+            if !user.is_empty() {
+                req_proxy = req_proxy.basic_auth(user, password);
             }
             builder = builder.proxy(req_proxy);
         }
@@ -485,7 +667,7 @@ impl UpstreamStream {
                         }
                     }
                     Some(Err(e)) => {
-                        let _ = tx.send(Err(TransportError::Stream(e.to_string()))).await;
+                        let _ = tx.send(Err(TransportError::Stream(describe_reqwest_error(e)))).await;
                         break;
                     }
                     None => {

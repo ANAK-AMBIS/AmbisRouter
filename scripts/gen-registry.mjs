@@ -38,7 +38,7 @@ const DISPLAY_FIELDS = ["name", "icon", "color", "textIcon", "website", "notice"
 // Transport carries the routing contract: base url, wire format, static headers, quirks.
 const TRANSPORT_FIELDS = [
   "baseUrl", "format", "headers", "urlSuffix", "validateUrl", "quirks",
-  "reasoningInject", "auth", "timeoutMs", "proxy",
+  "reasoningInject", "auth", "timeoutMs", "proxy", "forceStream", "thinkingFormat", "retry",
 ];
 
 function pick(source, fields) {
@@ -66,6 +66,7 @@ function normalizeModel(model) {
   const m = pick(plain(model), [
     "id", "name", "upstreamModelId", "kind", "type", "capabilities", "contextWindow",
     "maxOutput", "maxTokens", "isDefault", "deprecated", "tags", "modality",
+    "targetFormat", "supportedFormats", "thinkingLevels",
   ]);
   return m;
 }

@@ -8,8 +8,8 @@ use ambis_engine::chat_core::response_translate::{
 use ambis_engine::wire::Format;
 use serde_json::json;
 
-fn empty_map() -> std::collections::HashMap<String, String> {
-    std::collections::HashMap::new()
+fn no_custom() -> std::collections::HashSet<String> {
+    std::collections::HashSet::new()
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn openai_to_claude_non_stream_body() {
         }],
         "usage": { "prompt_tokens": 10, "completion_tokens": 5 }
     });
-    let out = translate_non_streaming_response(&body, Format::Openai, Format::Claude, Some(&empty_map()));
+    let out = translate_non_streaming_response(&body, Format::Openai, Format::Claude, &no_custom());
     assert_eq!(out["type"], json!("message"));
     assert_eq!(out["role"], json!("assistant"));
     assert_eq!(out["stop_reason"], json!("tool_use"));
@@ -52,7 +52,7 @@ fn openai_to_claude_non_stream_body() {
 #[test]
 fn openai_to_claude_passthrough_when_same_format() {
     let body = json!({ "type": "message", "content": [] });
-    let out = translate_non_streaming_response(&body, Format::Claude, Format::Claude, Some(&empty_map()));
+    let out = translate_non_streaming_response(&body, Format::Claude, Format::Claude, &no_custom());
     assert_eq!(out, body);
 }
 
@@ -68,7 +68,7 @@ fn claude_to_openai_non_stream_body() {
         "stop_reason": "end_turn",
         "usage": { "input_tokens": 8, "output_tokens": 3 }
     });
-    let out = translate_non_streaming_response(&body, Format::Claude, Format::Openai, Some(&empty_map()));
+    let out = translate_non_streaming_response(&body, Format::Claude, Format::Openai, &no_custom());
     assert_eq!(out["object"], json!("chat.completion"));
     let msg = &out["choices"][0]["message"];
     assert_eq!(msg["content"], json!("Result text"));
@@ -94,7 +94,7 @@ fn chat_completion_to_responses_shape() {
         }],
         "usage": { "prompt_tokens": 4, "completion_tokens": 2 }
     });
-    let out = chat_completion_to_responses(&body, None);
+    let out = chat_completion_to_responses(&body, &no_custom());
     assert_eq!(out["object"], json!("response"));
     let output = out["output"].as_array().expect("output array");
     assert_eq!(output[0]["type"], json!("reasoning"));
@@ -140,7 +140,7 @@ fn ollama_body_to_openai_via_non_stream_dispatch() {
         "prompt_eval_count": 2,
         "eval_count": 1
     });
-    let out = translate_non_streaming_response(&body, Format::Ollama, Format::Openai, Some(&empty_map()));
+    let out = translate_non_streaming_response(&body, Format::Ollama, Format::Openai, &no_custom());
     assert_eq!(out["object"], json!("chat.completion"));
     assert_eq!(out["choices"][0]["message"]["content"], json!("ok"));
 }
@@ -154,4 +154,47 @@ fn extract_reasoning_text_aliases() {
         "cd"
     );
     assert_eq!(extract_reasoning_text(&json!({})), "");
+}
+
+#[test]
+fn claude_to_responses_goes_through_the_openai_hub() {
+    let body = json!({
+        "id": "msg_1", "model": "claude-x", "type": "message",
+        "content": [
+            { "type": "text", "text": "ok" },
+            { "type": "tool_use", "id": "t1", "name": "f", "input": { "a": 1 } },
+            { "type": "tool_use", "id": "t2", "name": "apply_patch", "input": { "input": "*** Begin" } }
+        ],
+        "stop_reason": "tool_use",
+        "usage": { "input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 2 }
+    });
+    let custom = std::collections::HashSet::from(["apply_patch".to_string()]);
+    let out = translate_non_streaming_response(&body, Format::Claude, Format::OpenaiResponses, &custom);
+    assert_eq!(out["object"], json!("response"));
+    assert_eq!(out["status"], json!("completed"));
+    assert_eq!(out["output"][1]["type"], json!("function_call"));
+    assert_eq!(out["output"][1]["arguments"], json!("{\"a\":1}"));
+    assert_eq!(out["output"][2]["type"], json!("custom_tool_call"));
+    assert_eq!(out["output"][2]["input"], json!("*** Begin"));
+    // Token cache Claude dihitung sebagai input, seperti konvensi OpenAI.
+    assert_eq!(out["usage"]["input_tokens"], json!(105));
+    assert_eq!(out["usage"]["input_tokens_details"]["cached_tokens"], json!(100));
+}
+
+#[test]
+fn responses_to_claude_maps_tools_and_length() {
+    let body = json!({
+        "id": "resp_1", "model": "gpt-x", "status": "incomplete",
+        "incomplete_details": { "reason": "max_output_tokens" },
+        "output": [
+            { "type": "reasoning", "summary": [{ "type": "summary_text", "text": "hm" }] },
+            { "type": "message", "content": [{ "type": "output_text", "text": "potong" }] }
+        ],
+        "usage": { "input_tokens": 3, "output_tokens": 4 }
+    });
+    let out = translate_non_streaming_response(&body, Format::OpenaiResponses, Format::Claude, &no_custom());
+    assert_eq!(out["stop_reason"], json!("max_tokens"));
+    assert_eq!(out["content"][0]["thinking"], json!("hm"));
+    assert_eq!(out["content"][1]["text"], json!("potong"));
+    assert_eq!(out["usage"]["output_tokens"], json!(4));
 }

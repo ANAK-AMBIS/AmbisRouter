@@ -1,116 +1,16 @@
 //! Non-streaming response translate — port `open-sse/handlers/chatCore/nonStreamingHandler.js`
 //! (Fase 4C-C). Murni: translate body provider format → format klien.
 
+use std::collections::HashSet;
+
 use serde_json::{json, Map, Value};
 
 use crate::chat_core::response_translate::{
     chat_completion_to_responses, ollama_body_to_openai, open_ai_completion_to_claude_message,
-    schema,
 };
+use crate::stream::canonicalize_usage;
+use crate::translator::responses_stream::responses_usage_to_openai;
 use crate::wire::Format;
-
-/// `extractCustomToolInput` dari nonStreamingHandler.js.
-fn extract_custom_tool_input(arguments_value: &Value) -> String {
-    let arguments_text = match arguments_value {
-        Value::String(s) => s.clone(),
-        v if v.is_object() => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
-        _ => "{}".to_string(),
-    };
-    if let Ok(parsed) = serde_json::from_str::<Value>(&arguments_text) {
-        if parsed.is_object() {
-            if let Some(s) = parsed.get("input").and_then(Value::as_str) {
-                return s.to_string();
-            }
-        }
-    }
-    arguments_text
-}
-
-/// `openAICompletionToResponses` — port penuh (tool_calls + status).
-fn open_ai_completion_to_responses(response_body: &Value, custom_tool_names: Option<&std::collections::HashMap<String, String>>) -> Value {
-    let choice = response_body.get("choices").and_then(|c| c.get(0));
-    let Some(choice) = choice else {
-        return response_body.clone();
-    };
-    let message = choice.get("message").cloned().unwrap_or_else(|| json!({}));
-    let mut output: Vec<Value> = Vec::new();
-
-    let reasoning = message
-        .get("reasoning_content")
-        .and_then(Value::as_str)
-        .or_else(|| message.get("reasoning").and_then(Value::as_str))
-        .unwrap_or("");
-    if !reasoning.is_empty() {
-        output.push(json!({
-            "type": schema::RESPONSES_ITEM_REASONING,
-            "summary": [{ "type": schema::RESPONSES_ITEM_SUMMARY_TEXT, "text": reasoning }],
-        }));
-    }
-
-    let text = message.get("content").and_then(Value::as_str).unwrap_or("");
-    if !text.is_empty() {
-        output.push(json!({
-            "type": schema::RESPONSES_ITEM_MESSAGE,
-            "role": schema::ROLE_ASSISTANT,
-            "content": [{ "type": schema::RESPONSES_ITEM_OUTPUT_TEXT, "text": text, "annotations": [] }],
-        }));
-    }
-
-    if let Some(tool_calls) = message.get("tool_calls").and_then(Value::as_array) {
-        for tc in tool_calls {
-            let fnv = tc.get("function").cloned().unwrap_or_else(|| json!({}));
-            let name = fnv.get("name").and_then(Value::as_str).unwrap_or("");
-            let custom = custom_tool_names
-                .map(|m| m.values().any(|orig| orig == name))
-                .unwrap_or(false);
-            let id = tc.get("id").and_then(Value::as_str).unwrap_or("");
-            let mut item = json!({
-                "type": if custom { schema::RESPONSES_ITEM_CUSTOM_TOOL_CALL } else { schema::RESPONSES_ITEM_FUNCTION_CALL },
-                "id": format!("{}_{id}", if custom { "ctc" } else { "fc" }),
-                "call_id": id,
-                "name": name,
-            });
-            if custom {
-                item["input"] = json!(extract_custom_tool_input(&fnv.get("arguments").cloned().unwrap_or_else(|| json!({}))));
-            } else {
-                item["arguments"] = json!(match fnv.get("arguments") {
-                    Some(Value::String(s)) => s.clone(),
-                    other => serde_json::to_string(&other.cloned().unwrap_or_else(|| json!({}))).unwrap_or_else(|_| "{}".to_string()),
-                });
-            }
-            output.push(item);
-        }
-    }
-
-    let usage = response_body.get("usage").cloned().unwrap_or_else(|| json!({}));
-    let prompt = usage.get("prompt_tokens").or_else(|| usage.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0);
-    let completion = usage.get("completion_tokens").or_else(|| usage.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0);
-    let status = match choice.get("finish_reason").and_then(Value::as_str) {
-        Some("tool_calls") | Some("stop") | None => "completed".to_string(),
-        Some(other) => other.to_string(),
-    };
-    let id = response_body
-        .get("id")
-        .and_then(Value::as_str)
-        .map(|s| format!("resp_{s}").replace("resp_chatcmpl-", "resp_"))
-        .unwrap_or_else(|| format!("resp_{}", now_ms()));
-
-    json!({
-        "id": id,
-        "object": "response",
-        "created_at": response_body.get("created").and_then(Value::as_i64).unwrap_or_else(|| (now_ms() / 1000) as i64),
-        "model": response_body.get("model").and_then(Value::as_str).unwrap_or("unknown"),
-        "status": status,
-        "background": false,
-        "error": null,
-        "output": output,
-        "usage": {
-            "input_tokens": prompt,
-            "output_tokens": completion,
-            "total_tokens": usage.get("total_tokens").and_then(Value::as_u64).unwrap_or(prompt + completion),
-        },
-    })
-}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -119,39 +19,118 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// `translateNonStreamingResponse` — translate body non-streaming provider → klien.
-/// `provider_format` = format upstream (targetFormat), `client_format` = format klien
-/// (sourceFormat). Bila sama → passthrough.
+/// `translateNonStreamingResponse` — body JSON provider → bentuk klien, lewat chat.completion.
+/// Format yang sama diteruskan apa adanya.
 pub fn translate_non_streaming_response(
     response_body: &Value,
     provider_format: Format,
     client_format: Format,
-    custom_tool_names: Option<&std::collections::HashMap<String, String>>,
+    custom_tool_names: &HashSet<String>,
 ) -> Value {
     if provider_format == client_format {
         return response_body.clone();
     }
-    // Provider Claude → klien OpenAI chat.
-    if provider_format == Format::Claude {
-        return claude_to_openai(response_body);
+    openai_completion_to_client(
+        to_openai_completion(response_body, provider_format),
+        client_format,
+        custom_tool_names,
+    )
+}
+
+/// Body JSON provider → chat.completion.
+pub fn to_openai_completion(response_body: &Value, provider_format: Format) -> Value {
+    match provider_format {
+        Format::Claude => claude_to_openai(response_body),
+        Format::Ollama => ollama_body_to_openai(response_body),
+        Format::Gemini | Format::Antigravity | Format::GeminiCli | Format::Vertex => {
+            gemini_to_openai(response_body)
+        }
+        Format::OpenaiResponses => responses_to_openai(response_body),
+        _ => response_body.clone(),
     }
-    // Provider Ollama → klien OpenAI chat.
-    if provider_format == Format::Ollama {
-        return ollama_body_to_openai(response_body);
+}
+
+/// chat.completion → bentuk klien.
+pub fn openai_completion_to_client(
+    completion: Value,
+    client_format: Format,
+    custom_tool_names: &HashSet<String>,
+) -> Value {
+    match client_format {
+        Format::OpenaiResponses => chat_completion_to_responses(&completion, custom_tool_names),
+        Format::Claude => open_ai_completion_to_claude_message(&completion),
+        _ => completion,
     }
-    // Provider Gemini → klien OpenAI chat.
-    if matches!(provider_format, Format::Gemini | Format::Antigravity | Format::GeminiCli | Format::Vertex) {
-        return gemini_to_openai(response_body);
+}
+
+/// Usage kanonik → bentuk chat OpenAI, dengan rincian cache dan reasoning.
+pub fn canonical_to_chat_usage(usage: &Value) -> Value {
+    let mut out = json!({
+        "prompt_tokens": usage["prompt_tokens"],
+        "completion_tokens": usage["completion_tokens"],
+        "total_tokens": usage["total_tokens"],
+    });
+    let some = |key: &str| usage[key].as_u64().filter(|n| *n > 0);
+    if let Some(cached) = some("cached_tokens") {
+        out["prompt_tokens_details"]["cached_tokens"] = json!(cached);
     }
-    // Provider OpenAI Chat Completions → klien Responses API.
-    if provider_format == Format::Openai && client_format == Format::OpenaiResponses {
-        return open_ai_completion_to_responses(response_body, custom_tool_names);
+    if let Some(created) = some("cache_creation_input_tokens") {
+        out["prompt_tokens_details"]["cache_creation_tokens"] = json!(created);
     }
-    // Provider OpenAI Chat Completions → klien Claude.
-    if provider_format == Format::Openai && client_format == Format::Claude {
-        return open_ai_completion_to_claude_message(response_body);
+    if let Some(reasoning) = some("reasoning_tokens") {
+        out["completion_tokens_details"]["reasoning_tokens"] = json!(reasoning);
     }
-    response_body.clone()
+    out
+}
+
+/// Cabang Responses → OpenAI.
+fn responses_to_openai(response_body: &Value) -> Value {
+    let Some(output) = response_body["output"].as_array() else {
+        return response_body.clone();
+    };
+    let texts = |parts: &Value| -> String {
+        parts.as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect()
+    };
+    let (mut text, mut reasoning, mut tool_calls) = (String::new(), String::new(), Vec::new());
+    for item in output {
+        match item["type"].as_str() {
+            Some("message") => text.push_str(&texts(&item["content"])),
+            Some("reasoning") => reasoning.push_str(&texts(&item["summary"])),
+            Some(kind @ ("function_call" | "custom_tool_call")) => {
+                let arguments = if kind == "custom_tool_call" {
+                    json!({ "input": item["input"] }).to_string()
+                } else {
+                    item["arguments"].as_str().unwrap_or("{}").to_string()
+                };
+                tool_calls.push(json!({
+                    "id": item["call_id"], "type": "function",
+                    "function": { "name": item["name"], "arguments": arguments },
+                }));
+            }
+            _ => {}
+        }
+    }
+    let finish = match response_body.pointer("/incomplete_details/reason").and_then(Value::as_str) {
+        Some("content_filter") => "content_filter",
+        Some(_) => "length",
+        None if !tool_calls.is_empty() => "tool_calls",
+        None => "stop",
+    };
+    let mut message = json!({ "role": "assistant", "content": text });
+    if !reasoning.is_empty() {
+        message["reasoning_content"] = json!(reasoning);
+    }
+    if !tool_calls.is_empty() {
+        message["tool_calls"] = json!(tool_calls);
+    }
+    json!({
+        "id": format!("chatcmpl-{}", response_body["id"].as_str().unwrap_or("").trim_start_matches("resp_")),
+        "object": "chat.completion",
+        "created": response_body["created_at"].as_i64().unwrap_or((now_ms() / 1000) as i64),
+        "model": response_body["model"].as_str().unwrap_or("unknown"),
+        "choices": [{ "index": 0, "message": message, "finish_reason": finish }],
+        "usage": responses_usage_to_openai(&response_body["usage"]),
+    })
 }
 
 /// Cabang Claude → OpenAI (dari nonStreamingHandler.js).
@@ -171,15 +150,7 @@ fn claude_to_openai(response_body: &Value) -> Value {
         for block in content {
             match block.get("type").and_then(Value::as_str) {
                 Some("text") => {
-                    let raw = block.get("text").and_then(Value::as_str).unwrap_or("");
-                    // Strip markdown code block markers (kimi wraps JSON).
-                    let trimmed = raw.trim_start();
-                    let text = trimmed
-                        .strip_prefix("```json")
-                        .or_else(|| trimmed.strip_prefix("```"))
-                        .map(|r| r.trim().trim_end_matches("```").trim_end())
-                        .unwrap_or(raw);
-                    text_content.push_str(text);
+                    text_content.push_str(block["text"].as_str().unwrap_or(""));
                 }
                 Some("thinking") => {
                     thinking_content.push_str(block.get("thinking").and_then(Value::as_str).unwrap_or(""));
@@ -215,16 +186,15 @@ fn claude_to_openai(response_body: &Value) -> Value {
         message.insert("content".into(), json!(""));
     }
 
-    let mut finish_reason = response_body.get("stop_reason").and_then(Value::as_str).unwrap_or("stop").to_string();
-    if finish_reason == "end_turn" {
-        finish_reason = "stop".to_string();
-    } else if finish_reason == "tool_use" {
-        finish_reason = "tool_calls".to_string();
-    }
-
-    let usage = response_body.get("usage").cloned().unwrap_or_else(|| json!({}));
-    let input = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let output = usage.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let finish_reason = match response_body["stop_reason"].as_str() {
+        Some("tool_use") => "tool_calls",
+        Some("max_tokens" | "model_context_window_exceeded") => "length",
+        Some("refusal") => "content_filter",
+        _ => "stop",
+    };
+    let usage = canonicalize_usage(&response_body["usage"]).unwrap_or_else(|| {
+        json!({ "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 })
+    });
 
     json!({
         "id": format!("chatcmpl-{}", response_body.get("id").and_then(Value::as_str).unwrap_or(&format!("{}", now_ms()))),
@@ -232,11 +202,7 @@ fn claude_to_openai(response_body: &Value) -> Value {
         "created": (now_ms() / 1000) as i64,
         "model": response_body.get("model").and_then(Value::as_str).unwrap_or("claude"),
         "choices": [{ "index": 0, "message": Value::Object(message), "finish_reason": finish_reason }],
-        "usage": {
-            "prompt_tokens": input,
-            "completion_tokens": output,
-            "total_tokens": input + output,
-        },
+        "usage": canonical_to_chat_usage(&usage),
     })
 }
 
@@ -302,6 +268,11 @@ fn gemini_to_openai(response_body: &Value) -> Value {
     let mut finish_reason = candidate.get("finishReason").and_then(Value::as_str).unwrap_or("stop").to_lowercase();
     if finish_reason == "stop" && !tool_calls.is_empty() {
         finish_reason = "tool_calls".to_string();
+    } else if finish_reason == "max_tokens" {
+        finish_reason = "length".to_string();
+    } else if finish_reason != "stop" {
+        // SAFETY, RECITATION, BLOCKLIST, dan sejenisnya.
+        finish_reason = "content_filter".to_string();
     }
 
     let mut result = json!({
@@ -344,7 +315,7 @@ mod tests {
     fn same_format_returns_unchanged() {
         let body = json!({ "choices": [] });
         assert_eq!(
-            translate_non_streaming_response(&body, Format::Openai, Format::Openai, None),
+            translate_non_streaming_response(&body, Format::Openai, Format::Openai, &HashSet::new()),
             body
         );
     }

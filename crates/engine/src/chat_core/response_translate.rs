@@ -3,11 +3,12 @@
 //! `open-sse/translator/concerns/reasoning.js`, dan bagian response `opencodeFingerprint.js`.
 //! (Fase 4C-B). Murni, tanpa jaringan.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
-use crate::wire::Format;
+use crate::translator::responses_stream::{openai_usage_to_responses, tool_item};
+use crate::translator::to_claude_stream::openai_usage_to_claude;
 
 /// Schema const — padanan `open-sse/translator/schema/index.js`.
 pub mod schema {
@@ -74,6 +75,7 @@ fn from_openai_finish(finish: Option<&str>) -> Option<String> {
         Some("stop") | Some("end_turn") => Some("end_turn".to_string()),
         Some("tool_calls") | Some("function_call") => Some("tool_use".to_string()),
         Some("length") | Some("max_tokens") => Some("max_tokens".to_string()),
+        Some("content_filter") => Some("refusal".to_string()),
         Some(other) => Some(other.to_string()),
         None => None,
     }
@@ -88,18 +90,12 @@ pub fn open_ai_completion_to_claude_message(response_body: &Value) -> Value {
     let message = choice.get("message").cloned().unwrap_or_else(|| json!({}));
     let mut content: Vec<Value> = Vec::new();
 
-    let reasoning = message
-        .get("reasoning_content")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            message
-                .get("provider_specific_fields")
-                .and_then(|p| p.get("reasoning_content"))
-                .and_then(Value::as_str)
-        })
-        .unwrap_or("");
+    let mut reasoning = extract_reasoning_text(&message);
+    if reasoning.is_empty() {
+        reasoning = extract_reasoning_text(&message["provider_specific_fields"]);
+    }
     if !reasoning.is_empty() {
-        content.push(json!({ "type": schema::CLAUDE_BLOCK_THINKING, "thinking": reasoning }));
+        content.push(json!({ "type": schema::CLAUDE_BLOCK_THINKING, "thinking": reasoning, "signature": "" }));
     }
     if let Some(text) = message.get("content").and_then(Value::as_str) {
         if !text.is_empty() {
@@ -142,10 +138,7 @@ pub fn open_ai_completion_to_claude_message(response_body: &Value) -> Value {
         "content": content,
         "stop_reason": stop_reason,
         "stop_sequence": null,
-        "usage": {
-            "input_tokens": usage.get("prompt_tokens").or_else(|| usage.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0),
-            "output_tokens": usage.get("completion_tokens").or_else(|| usage.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0),
-        },
+        "usage": openai_usage_to_claude(&usage),
     })
 }
 
@@ -232,183 +225,162 @@ pub fn ollama_body_to_openai(body: &Value) -> Value {
     })
 }
 
-/// `extractCustomToolInput` dari `open-sse/handlers/chatCore/nonStreamingHandler.js`.
-fn extract_custom_tool_input(arguments_value: &Value) -> String {
-    let arguments_text = match arguments_value {
-        Value::String(s) => s.clone(),
-        v if v.is_object() => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
-        _ => "{}".to_string(),
-    };
-    if let Ok(parsed) = serde_json::from_str::<Value>(&arguments_text) {
-        if parsed.is_object() {
-            if let Some(s) = parsed.get("input").and_then(Value::as_str) {
-                return s.to_string();
-            }
-        }
-    }
-    arguments_text
-}
-
-/// `chatCompletionToResponses` — body chat.completion → Responses API `output`.
-pub fn chat_completion_to_responses(response_body: &Value, custom_tool_names: Option<&HashMap<String, String>>) -> Value {
-    let choice = response_body.get("choices").and_then(|c| c.get(0));
-    let Some(choice) = choice else {
+/// `chatCompletionToResponses` — body chat.completion → objek Responses API.
+pub fn chat_completion_to_responses(response_body: &Value, custom_tool_names: &HashSet<String>) -> Value {
+    let Some(choice) = response_body.pointer("/choices/0") else {
         return response_body.clone();
     };
-    let message = choice.get("message").cloned().unwrap_or_else(|| json!({}));
+    let message = &choice["message"];
+    let id = response_body["id"].as_str().map_or_else(|| now_ms().to_string(), |s| {
+        s.trim_start_matches("chatcmpl-").to_string()
+    });
     let mut output: Vec<Value> = Vec::new();
 
-    let reasoning = message
-        .get("reasoning_content")
-        .and_then(Value::as_str)
-        .or_else(|| message.get("reasoning").and_then(Value::as_str))
-        .unwrap_or("");
+    let reasoning = extract_reasoning_text(message);
     if !reasoning.is_empty() {
         output.push(json!({
+            "id": format!("rs_{id}"),
             "type": schema::RESPONSES_ITEM_REASONING,
             "summary": [{ "type": schema::RESPONSES_ITEM_SUMMARY_TEXT, "text": reasoning }],
         }));
     }
-
-    let text = message.get("content").and_then(Value::as_str).unwrap_or("");
+    let text = message["content"].as_str().unwrap_or("");
     if !text.is_empty() {
         output.push(json!({
+            "id": format!("msg_{id}"),
             "type": schema::RESPONSES_ITEM_MESSAGE,
+            "status": "completed",
             "role": schema::ROLE_ASSISTANT,
             "content": [{ "type": schema::RESPONSES_ITEM_OUTPUT_TEXT, "text": text, "annotations": [] }],
         }));
     }
-
-    if let Some(tool_calls) = message.get("tool_calls").and_then(Value::as_array) {
-        for tc in tool_calls {
-            let fnv = tc.get("function").cloned().unwrap_or_else(|| json!({}));
-            let name = fnv.get("name").and_then(Value::as_str).unwrap_or("");
-            let custom = custom_tool_names
-                .map(|m| m.values().any(|orig| orig == name))
-                .unwrap_or(false);
-            let id = tc.get("id").and_then(Value::as_str).unwrap_or("");
-            let mut item = json!({
-                "type": if custom { schema::RESPONSES_ITEM_CUSTOM_TOOL_CALL } else { schema::RESPONSES_ITEM_FUNCTION_CALL },
-                "id": format!("{}_{id}", if custom { "ctc" } else { "fc" }),
-                "call_id": id,
-                "name": name,
-            });
-            if custom {
-                item["input"] = json!(extract_custom_tool_input(&fnv.get("arguments").cloned().unwrap_or_else(|| json!({}))));
-            } else {
-                item["arguments"] = json!(match fnv.get("arguments") {
-                    Some(Value::String(s)) => s.clone(),
-                    other => serde_json::to_string(&other.cloned().unwrap_or_else(|| json!({}))).unwrap_or_else(|_| "{}".to_string()),
-                });
-            }
-            output.push(item);
-        }
+    for call in message["tool_calls"].as_array().into_iter().flatten() {
+        let name = call["function"]["name"].as_str().unwrap_or("");
+        let custom = custom_tool_names.contains(name);
+        let args = match &call["function"]["arguments"] {
+            Value::String(s) => s.clone(),
+            Value::Null => "{}".to_string(),
+            other => other.to_string(),
+        };
+        output.push(tool_item(call["id"].as_str().unwrap_or(""), name, &args, custom, "completed"));
     }
 
-    let usage = response_body.get("usage").cloned().unwrap_or_else(|| json!({}));
-    let prompt = usage.get("prompt_tokens").or_else(|| usage.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0);
-    let completion = usage.get("completion_tokens").or_else(|| usage.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0);
-    let id = response_body
-        .get("id")
-        .and_then(Value::as_str)
-        .map(|s| format!("resp_{s}").replace("resp_chatcmpl-", "resp_"))
-        .unwrap_or_else(|| format!("resp_{}", now_ms()));
-
+    let incomplete = match choice["finish_reason"].as_str() {
+        Some("length") => Some("max_output_tokens"),
+        Some("content_filter") => Some("content_filter"),
+        _ => None,
+    };
     json!({
-        "id": id,
+        "id": format!("resp_{id}"),
         "object": "response",
-        "created_at": response_body.get("created").and_then(Value::as_i64).unwrap_or_else(|| (now_ms() / 1000) as i64),
-        "model": response_body.get("model").and_then(Value::as_str).unwrap_or("unknown"),
-        "status": "completed",
+        "created_at": response_body["created"].as_i64().unwrap_or_else(|| (now_ms() / 1000) as i64),
+        "model": response_body["model"].as_str().unwrap_or("unknown"),
+        "status": if incomplete.is_some() { "incomplete" } else { "completed" },
+        "incomplete_details": incomplete.map(|reason| json!({ "reason": reason })),
         "background": false,
         "error": null,
         "output": output,
-        "usage": {
-            "input_tokens": prompt,
-            "output_tokens": completion,
-            "total_tokens": usage.get("total_tokens").and_then(Value::as_u64).unwrap_or(prompt + completion),
-        },
+        "usage": openai_usage_to_responses(&response_body["usage"]),
     })
 }
 
-/// `convertResponsesStreamToJson` — Responses SSE → satu JSON (port streamToJsonConverter.js).
-/// Input: teks SSE mentah (multi-frame). Output: objek Responses API.
+/// Isi `data:` tiap event SSE, tanpa sentinel dan baris rusak.
+fn sse_events(raw_sse: &str) -> impl Iterator<Item = Value> + '_ {
+    let mut event = "";
+    raw_sse.lines().filter_map(move |line| {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix("event:") {
+            event = name.trim();
+            return None;
+        }
+        let mut data: Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+        if data.is_object() && data.get("type").is_none() && !event.is_empty() {
+            data["type"] = json!(event);
+        }
+        data.is_object().then_some(data)
+    })
+}
+
+/// `convertResponsesStreamToJson` — Responses SSE → satu objek Responses API.
 pub fn convert_responses_stream_to_json(raw_sse: &str) -> Value {
-    let mut response_id = String::new();
-    let mut created = (now_ms() / 1000) as i64;
-    let mut status = "in_progress".to_string();
-    let mut usage = json!({ "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 });
-    let mut items: Map<String, Value> = Map::new();
-    let mut max_index: i64 = -1;
-
-    for msg in raw_sse.split("\n\n") {
-        let trimmed = msg.trim();
-        if trimmed.is_empty() {
-            continue;
+    let mut response = json!({
+        "id": format!("resp_{}", now_ms()), "object": "response",
+        "created_at": (now_ms() / 1000) as i64, "status": "in_progress", "output": [],
+        "usage": { "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 },
+    });
+    let mut items: BTreeMap<u64, Value> = BTreeMap::new();
+    for event in sse_events(raw_sse) {
+        let kind = event["type"].as_str().unwrap_or("");
+        if kind == "response.output_item.done" {
+            items.insert(event["output_index"].as_u64().unwrap_or(0), event["item"].clone());
         }
-        let event_match = trimmed.lines().find_map(|l| {
-            let l = l.trim();
-            l.strip_prefix("event:").map(|r| r.trim().to_string())
-        });
-        let data_match = trimmed.lines().find_map(|l| {
-            let l = l.trim();
-            l.strip_prefix("data:").map(|r| r.trim().to_string())
-        });
-        let (Some(event_type), Some(data_str)) = (event_match, data_match) else {
-            continue;
-        };
-        if data_str == "[DONE]" {
-            continue;
+        // `created` membawa id dan model, event penutup membawa status dan usage.
+        if let Some(update) = event["response"].as_object().filter(|_| kind.starts_with("response.")) {
+            for (key, value) in update.iter().filter(|(_, v)| !v.is_null()) {
+                response[key] = value.clone();
+            }
         }
-        let Ok(parsed) = serde_json::from_str::<Value>(&data_str) else {
-            continue;
-        };
+        match kind {
+            "response.completed" | "response.done" => response["status"] = json!("completed"),
+            "response.failed" => response["status"] = json!("failed"),
+            "response.incomplete" => response["status"] = json!("incomplete"),
+            _ => {}
+        }
+    }
+    // Upstream `store:false` sering menutup dengan `output` kosong; item-nya sudah dikirim duluan.
+    if response["output"].as_array().is_none_or(Vec::is_empty) {
+        response["output"] = Value::Array(items.into_values().collect());
+    }
+    response
+}
 
-        match event_type.as_str() {
-            "response.created" => {
-                response_id = parsed["response"]["id"].as_str().map(str::to_string).unwrap_or(response_id);
-                created = parsed["response"]["created_at"].as_i64().unwrap_or(created);
+/// Claude SSE → satu pesan Claude, dengan `signature` thinking tetap utuh.
+pub fn convert_claude_stream_to_json(raw_sse: &str) -> Value {
+    let mut message = json!({
+        "id": format!("msg_{}", now_ms()), "type": "message", "role": "assistant",
+        "model": "claude", "stop_reason": null, "stop_sequence": null, "usage": {},
+    });
+    let mut blocks: BTreeMap<u64, Value> = BTreeMap::new();
+    let mut partial: BTreeMap<u64, String> = BTreeMap::new();
+    let merge = |target: &mut Value, source: &Value| {
+        for (key, value) in source.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) {
+            target[key] = value.clone();
+        }
+    };
+    for event in sse_events(raw_sse) {
+        let index = event["index"].as_u64().unwrap_or(0);
+        match event["type"].as_str().unwrap_or("") {
+            "message_start" => merge(&mut message, &event["message"]),
+            "content_block_start" => {
+                blocks.insert(index, event["content_block"].clone());
             }
-            "response.output_item.done" => {
-                let index = parsed.get("output_index").and_then(Value::as_i64).unwrap_or(0);
-                items.insert(index.to_string(), parsed.get("item").cloned().unwrap_or_else(|| json!(null)));
-                max_index = max_index.max(index);
-            }
-            "response.completed" | "response.done" => {
-                status = "completed".to_string();
-                if let Some(r_usage) = parsed.get("response").and_then(|r| r.get("usage")) {
-                    usage = json!({
-                        "input_tokens": r_usage["input_tokens"].as_u64().unwrap_or(0),
-                        "output_tokens": r_usage["output_tokens"].as_u64().unwrap_or(0),
-                        "total_tokens": r_usage["total_tokens"].as_u64().unwrap_or(0),
-                    });
+            "content_block_delta" => {
+                let Some(block) = blocks.get_mut(&index) else { continue };
+                let delta = &event["delta"];
+                if let Some(json) = delta["partial_json"].as_str() {
+                    partial.entry(index).or_default().push_str(json);
+                }
+                for key in ["text", "thinking", "signature"] {
+                    if let Some(more) = delta[key].as_str() {
+                        let so_far = block[key].as_str().unwrap_or("");
+                        block[key] = json!(format!("{so_far}{more}"));
+                    }
                 }
             }
-            "response.failed" => {
-                status = "failed".to_string();
+            "message_delta" => {
+                merge(&mut message, &event["delta"]);
+                merge(&mut message["usage"], &event["usage"]);
             }
             _ => {}
         }
     }
-
-    let mut output = Vec::new();
-    for i in 0..=max_index {
-        output.push(
-            items
-                .get(&i.to_string())
-                .cloned()
-                .unwrap_or_else(|| json!({ "type": "message", "content": [], "role": "assistant" })),
-        );
+    for (index, json) in partial {
+        if let (Some(block), Ok(input)) = (blocks.get_mut(&index), serde_json::from_str::<Value>(&json)) {
+            block["input"] = input;
+        }
     }
-
-    json!({
-        "id": if response_id.is_empty() { format!("resp_{}", now_ms()) } else { response_id },
-        "object": "response",
-        "created_at": created,
-        "status": status,
-        "output": output,
-        "usage": usage,
-    })
+    message["content"] = Value::Array(blocks.into_values().collect());
+    message
 }
 
 /// `Date.now()` (epoch ms).
