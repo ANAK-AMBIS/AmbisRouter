@@ -1,6 +1,6 @@
 # Rencana: AmbisRouter sebagai 9router versi Rust yang diinstal per orang
 
-Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`). Berikutnya Tahap 4.
+Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`), Tahap 4 selesai 2026-12-24 (branch `lokal/tahap-4`), Tahap 5 selesai 2026-12-24 (branch `lokal/tahap-5`). Berikutnya Tahap 6.
 Dokumen ini menggantikan [`PLAN-REWRITE-9ROUTER.md`](docs/arsip/PLAN-REWRITE-9ROUTER.md) untuk urutan kerja. Detail kontrak di dokumen lama (cooldown, timeout, bentuk error) tetap berlaku.
 
 ## Tujuan
@@ -128,6 +128,8 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 - Ambil perbaikan tampilan dan logo dari AmbisRouterWeb. Halaman tetap ditulis dalam Svelte.
 
 **Selesai jika:** pengguna baru bisa memakai Claude Code lewat router tanpa mengedit file sendiri.
+
+**Hasil:** syaratnya terpenuhi terhadap provider **tiruan**. Dengan folder pengguna kosong, Claude Code 2.1.72, Codex CLI 0.118.0, dan OpenCode 2.2.0 asli langsung bekerja setelah disambungkan dari halaman CLI Tools, tanpa environment tambahan. Cline CLI 2.7.0 sampai mengirim request ke router; percakapan penuhnya belum diuji. Copilot belum dicoba di VS Code: formatnya dicocokkan dengan kode ekstensi di VS Code 1.151.1. Resep Copilot milik 9router tidak dipakai, karena VS Code versi itu tidak lagi menerima `apiKey` yang ditulis langsung. Kuota bertambah untuk DeepSeek, Kimi, MiniMax, OpenCode Go, dan Command Code. Halaman Skills, Translator, dan Media masih kosong.
 
 ### Tahap 6: Installer dan pembaruan (S)
 

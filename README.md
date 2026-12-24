@@ -13,6 +13,7 @@ src/app.rs     aplikasi Laravel Rust: siklus hidup server, middleware, /up
 src/           gateway /v1/*, CRUD /api/*, OAuth, dashboard tertanam (web/dist)
 src/chat.rs    pilih akun, pindah akun, catat pemakaian untuk endpoint chat
 src/combo.rs   urutan model combo; fusion dan smart ada di src/ensemble.rs
+src/cli_tools/ mengatur Claude Code, Codex, OpenCode, Cline, dan Copilot
 src/oauth/     login provider; refresh.rs memperpanjang token sebelum habis
 src/token_saver/  penghemat token (RTK, Caveman, Ponytail, Headroom)
 crates/engine  registry provider, terjemahan format, pengiriman ke provider, proxy
@@ -69,6 +70,22 @@ docker compose up --build
 ```
 
 Buka `http://localhost:20128`. Password pertama ada di `docker compose logs`.
+
+## Menyambungkan alat coding
+
+1. Tambahkan akun di **Providers**.
+2. Buka **CLI Tools**, pilih model atau combo, lalu tekan **Sambungkan** pada alat yang dipakai.
+3. Buka ulang alatnya.
+
+| Alat | File yang diubah |
+|---|---|
+| Claude Code | `~/.claude/settings.json`; `~/.claude.json` hanya untuk melewati pengenalan pada pemakaian pertama |
+| Codex | `~/.codex/config.toml` |
+| OpenCode | `~/.config/opencode/opencode.json` atau `.jsonc` |
+| Cline | `~/.cline/data/globalState.json`, `secrets.json`, dan `settings/providers.json` kalau ada |
+| Copilot | `chatLanguageModels.json` di folder pengguna VS Code |
+
+Hanya isian yang diperlukan yang diubah; komentar dan setelan lain tetap. File asli disalin ke sebelahnya sebagai `….ambis-backup`. **Kembalikan yang lama** memulihkan isian itu saja, jadi perubahan lain sesudahnya tidak hilang. File yang isinya rusak tidak disentuh. API key router tersimpan di file-file itu, seperti kredensial alat lain. Kalau `PORT` berubah, halaman ini menandai alat yang perlu disambung ulang.
 
 ## Keamanan
 

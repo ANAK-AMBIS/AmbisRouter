@@ -33,7 +33,8 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 | Chat | `POST /v1/chat/completions`, `/v1/messages`, `/v1/messages/count_tokens` (lokal), `/v1/responses`, `/v1/responses/compact` |
 | Util | `POST /v1/search`, `/v1/systemone`, `GET|POST /v1/web/fetch`, `GET /v1/models/info` |
 | Proxy pools | `GET/POST /api/proxy-pools`, `GET/PUT/DELETE /api/proxy-pools/{id}`, `POST /api/proxy-pools/{id}/test` |
-| CLI tools | `GET /api/cli-tools/all-statuses`, `GET/PUT /api/cli-tools/{tool}/settings`, `POST /api/cli-tools/{tool}/apply` |
+| CLI tools | `GET /api/cli-tools`, `POST /api/cli-tools/{claude,codex,opencode,cline,copilot}/{apply,restore}`, `GET /api/cli-tools/all-statuses`, `GET/PUT /api/cli-tools/{tool}/settings` |
+| Console Log | `GET/DELETE /api/logs`, `GET /api/logs/stream` (SSE; 1000 baris terakhir, hanya di memori) |
 | Headroom | `GET /api/headroom/{status,extras}`, `POST /api/headroom/{start,stop,restart}` |
 | Tunnel | `GET /api/tunnel/{status,tailscale-check}`, `POST /api/tunnel/{enable,disable}` |
 | Translator | `GET /api/translator/{load,console-logs}`, `POST|PUT /api/translator/save`, `POST /api/translator/{translate,send}`, `GET /api/translator/console-logs/stream` |
@@ -65,13 +66,14 @@ Akun dan login:
 ## Belum di-port
 
 - Chat: provider yang butuh protokol khusus (Antigravity, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua `*-web`) menjawab 501. `capacityAdapter` 9router belum ada.
-- Kuota provider di luar Claude, Codex, GitHub Copilot, Kiro, Gemini CLI, CodeBuddy CN, dan GLM.
-- Proxy pool dipasang ke koneksi lewat `PUT /api/providers/{id}` dengan `providerSpecificData.proxyPoolId`; halamannya di dashboard menyusul di Tahap 5.
+- Kuota provider di luar Claude, Codex, GitHub Copilot, Kiro, Gemini CLI, CodeBuddy CN, GLM, DeepSeek, Kimi, MiniMax, OpenCode Go, dan Command Code.
+- Proxy pool yang gagal dites tidak dimatikan otomatis seperti di 9router, supaya akunnya tidak diam-diam memakai IP asli.
 - OAuth masih belum: beberapa provider langka. Kiro social dan minimax lease sudah ada (network hanya via env override).
 - Xiaomi MiMo ECDH sudah memakai X25519 + AES-256-GCM sesuai 9router: `publicKey` = base64 SPKI 44-byte, `u` = `[12 nonce][32 eph pub][ct][16 GCM tag]`, key = SHA256(ECDH). Mode jaringan masih stub tanpa `OAUTH_XIAOMI_MIMO_BASE_URL`.
 - OIDC/SAML login.
 - Media belum: polling task video async 9router dan provider-specific endpoint tersisa; video sekarang passthrough upstream.
-- CLI tools `apply` masih stub; headroom start/stop hanya state in-memory (spawn proses jika `HEADROOM_BIN`); tunnel/tailscale hanya state (cek versi jika `TAILSCALE_BIN`).
+- CLI tools hanya mengatur lima alat; 9router punya lebih banyak. Alat lain hanya dilaporkan ada atau tidaknya di `all-statuses`.
+- Headroom start/stop hanya state in-memory (spawn proses jika `HEADROOM_BIN`); tunnel/tailscale hanya state (cek versi jika `TAILSCALE_BIN`).
 - Translator SSE hanya snapshot event lalu tutup; MCP `tools/call` stub + SSE handshake event (tanpa plugin nyata); pxlpipe install stub, proses hanya spawn bila `PXL_PIPE_BIN` diset.
 - `usage/stream` SSE mengirim satu snapshot event lalu tutup; bukan long-lived stream + keepalive 9router.
 - PUT combo hanya menyimpan field typed `Combo` (`name`, `kind`, `models`); field tambahan digema di respons tetapi tidak dipersisten.
