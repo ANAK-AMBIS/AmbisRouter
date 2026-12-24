@@ -19,29 +19,12 @@ impl WritableConfigStore for MemStore {
         *self.0.lock().unwrap() = snap.clone();
         Ok(())
     }
-
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError> {
-        let snap = other.load()?;
-        self.save(&snap)?;
-        Ok(snap)
-    }
-}
-
-fn temp_usage_path(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-api-{name}-{}-{}.jsonl",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
 }
 
 #[tokio::test]
 async fn create_patch_delete_round_trip_and_404() {
     let store = Arc::new(MemStore(Mutex::new(Snapshot::default())));
-    let components = Components::with_config(store.clone(), temp_usage_path("connections"));
+    let components = Components::with_config(store.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
@@ -144,7 +127,7 @@ async fn create_patch_delete_round_trip_and_404() {
 #[tokio::test]
 async fn create_rejects_missing_provider() {
     let store = Arc::new(MemStore(Mutex::new(Snapshot::default())));
-    let components = Components::with_config(store.clone(), temp_usage_path("bad-create"));
+    let components = Components::with_config(store.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()

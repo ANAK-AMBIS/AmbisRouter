@@ -131,6 +131,9 @@ pub struct ProviderNode {
     pub base_url: Option<String>,
     #[serde(default, alias = "apiType")]
     pub api_type: Option<String>,
+    /// Nama pendek di depan model (`prefix/model`) kalau berbeda dari `id`.
+    #[serde(default)]
+    pub prefix: Option<String>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -183,12 +186,6 @@ pub struct Snapshot {
     #[serde(default, alias = "proxyPools")]
     #[cfg_attr(feature = "ts", ts(type = "Array<unknown>"))]
     pub proxy_pools: Vec<Value>,
-    #[serde(default, alias = "usageHistory")]
-    #[cfg_attr(feature = "ts", ts(type = "Array<unknown>"))]
-    pub usage_history: Vec<Value>,
-    #[serde(default, alias = "requestDetails")]
-    #[cfg_attr(feature = "ts", ts(type = "Array<unknown>"))]
-    pub request_details: Vec<Value>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

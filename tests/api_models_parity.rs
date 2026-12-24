@@ -1,27 +1,15 @@
-use ambis_router::{admin_api, config_store::JsonConfigStore, Components, Snapshot};
+use ambis_router::{ConfigStore, WritableConfigStore};
+use ambis_router::{admin_api, database::Database, Components, Snapshot};
 use axum::{http::StatusCode, Router};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
-fn temp_path(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-models-{tag}-{}-{}.json",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
-}
-
-async fn spawn(tag: &str, snap: Snapshot) -> (String, PathBuf) {
-    let config_path = temp_path(tag);
-    std::fs::write(&config_path, serde_json::to_string(&snap).unwrap()).unwrap();
-    let store = Arc::new(JsonConfigStore::new(config_path.clone(), PathBuf::new()));
-    let components = Components::with_config(store, temp_path("usage"));
+async fn spawn(_tag: &str, snap: Snapshot) -> (String, Arc<Database>) {
+    let store = Arc::new(Database::in_memory());
+    store.save(&snap).unwrap();
+    let components = Components::with_config(store.clone());
     // Lead wiring: mod.rs nanti `merge(models::router())`; test ini pasang route sendiri.
     let app: Router = admin_api::models::router().with_state(Arc::new(components));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -29,11 +17,11 @@ async fn spawn(tag: &str, snap: Snapshot) -> (String, PathBuf) {
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    (format!("http://{addr}"), config_path)
+    (format!("http://{addr}"), store)
 }
 
-fn persisted(path: &PathBuf) -> Snapshot {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+fn persisted(db: &Database) -> Snapshot {
+    db.load().unwrap()
 }
 
 #[tokio::test]
@@ -72,7 +60,7 @@ async fn get_models_contains_antigravity_catalog() {
 
 #[tokio::test]
 async fn put_models_and_put_alias_store_opposite_directions() {
-    let (base, path) = spawn("alias-dir", Snapshot::default()).await;
+    let (base, db) = spawn("alias-dir", Snapshot::default()).await;
     let client = reqwest::Client::new();
 
     let put = client
@@ -95,7 +83,7 @@ async fn put_models_and_put_alias_store_opposite_directions() {
         .unwrap();
     assert_eq!(put_alias.status(), StatusCode::OK);
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     assert_eq!(
         snap.aliases.get("ag/gemini-4-argon-high").map(String::as_str),
         Some("fast")
@@ -122,7 +110,7 @@ async fn put_models_and_put_alias_store_opposite_directions() {
         .unwrap();
     assert_eq!(deleted.status(), StatusCode::OK);
     assert_eq!(deleted.json::<Value>().await.unwrap(), json!({ "success": true }));
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     // Ponytail quirk 9router: PUT /models simpan model->alias; DELETE /models/alias hapus alias->model.
     assert_eq!(
         snap.aliases.get("ag/gemini-4-argon-high").map(String::as_str),
@@ -133,7 +121,7 @@ async fn put_models_and_put_alias_store_opposite_directions() {
 
 #[tokio::test]
 async fn custom_model_add_then_delete() {
-    let (base, path) = spawn("custom", Snapshot::default()).await;
+    let (base, db) = spawn("custom", Snapshot::default()).await;
     let client = reqwest::Client::new();
 
     let empty: Value = client
@@ -183,12 +171,12 @@ async fn custom_model_add_then_delete() {
         .unwrap();
     assert_eq!(deleted.status(), StatusCode::OK);
     assert_eq!(deleted.json::<Value>().await.unwrap(), json!({ "success": true }));
-    assert!(persisted(&path).custom_models.is_empty());
+    assert!(persisted(&db).custom_models.is_empty());
 }
 
 #[tokio::test]
 async fn disabled_set_get_filter_and_clear() {
-    let (base, path) = spawn("disabled", Snapshot::default()).await;
+    let (base, db) = spawn("disabled", Snapshot::default()).await;
     let client = reqwest::Client::new();
 
     let all: Value = client
@@ -242,7 +230,7 @@ async fn disabled_set_get_filter_and_clear() {
         .await
         .unwrap();
     assert_eq!(del.status(), StatusCode::OK);
-    assert!(persisted(&path).disabled_models["ag"].is_empty());
+    assert!(persisted(&db).disabled_models["ag"].is_empty());
 
     // id kosong = enable semua
     client
@@ -290,7 +278,7 @@ async fn availability_lists_and_clears_model_lock() {
             "modelLock_ag/gemini-3.8-flash": { "status": "unavailable" }
         }
     })).unwrap());
-    let (base, path) = spawn("availability", snap).await;
+    let (base, db) = spawn("availability", snap).await;
     let client = reqwest::Client::new();
 
     let before: Value = client
@@ -339,7 +327,7 @@ async fn availability_lists_and_clears_model_lock() {
     assert_eq!(after["models"].as_array().unwrap().len(), 1);
     assert_eq!(after["models"][0]["model"], "gemini-3.8-flash");
 
-    let data = &persisted(&path).connections[0].data;
+    let data = &persisted(&db).connections[0].data;
     assert!(data.get("modelLock_ag/gemini-4-argon-high").is_none());
     assert_eq!(data["testStatus"], "untested");
     assert!(data.get("modelLock_ag/gemini-3.8-flash").is_some());

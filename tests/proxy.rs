@@ -60,15 +60,7 @@ fn components(base_url: &str) -> Components {
         ..Default::default()
     };
 
-    let path = std::env::temp_dir().join(format!(
-        "ambis-proxy-{}-{}.jsonl",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    Components::from_store(Arc::new(StaticStore(snapshot)), path)
+    Components::from_store(Arc::new(StaticStore(snapshot)))
 }
 
 #[tokio::test]
@@ -156,15 +148,7 @@ fn openrouter_components() -> Components {
         settings: Settings { require_api_key: false, ..Default::default() },
         ..Default::default()
     };
-    let path = std::env::temp_dir().join(format!(
-        "ambis-models-{}-{}.jsonl",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    Components::from_store(Arc::new(StaticStore(snapshot)), path)
+    Components::from_store(Arc::new(StaticStore(snapshot)))
 }
 
 #[tokio::test]

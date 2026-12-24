@@ -87,7 +87,7 @@ pub fn router() -> Router<Arc<Components>> {
             "/provider-nodes/{id}",
             put(provider_nodes::update).delete(provider_nodes::delete),
         )
-        .route("/import/9router", post(import::import_9router))
+        .route("/import/9router", get(import::preview).post(import::import_9router))
         .route("/auth/status", get(crate::dashboard_auth::status))
         .route("/auth/login", post(crate::dashboard_auth::login))
         .route("/auth/logout", post(crate::dashboard_auth::logout))

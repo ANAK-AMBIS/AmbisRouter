@@ -27,9 +27,10 @@ tokio = { version = "1", features = ["rt", "sync", "macros", "net", "time", "io-
 [dependencies]
 ambis-shared = { path = "crates/shared" }
 ambis-engine = { path = "crates/engine" }
+ambis-db = { path = "crates/db" }
 axum = "0.8"
 # Pra-1.0: naikkan versi minornya dengan sengaja, bukan otomatis.
-laravel-rust = { version = "0.5", default-features = false }
+laravel-rust = { version = "0.5", default-features = false, features = ["database-sqlite"] }
 rust-embed = { version = "8", features = ["debug-embed", "mime-guess"] }
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["full"] }
@@ -52,6 +53,7 @@ x509-certificate = { version = "0.24", features = ["test"] }
 miniz_oxide = "0.9"
 rand_core = { version = "0.6", features = ["getrandom"] }
 getrandom = "0.2"
+chrono = { workspace = true }
 futures-util = "0.3"
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"

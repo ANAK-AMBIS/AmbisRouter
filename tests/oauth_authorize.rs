@@ -12,9 +12,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 static ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -39,23 +37,6 @@ impl WritableConfigStore for MemStore {
         *self.0.lock().unwrap() = snap.clone();
         Ok(())
     }
-
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError> {
-        let snap = other.load()?;
-        self.save(&snap)?;
-        Ok(snap)
-    }
-}
-
-fn temp_usage(tag: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-oauth-{tag}-{}-{nanos}.jsonl",
-        std::process::id()
-    ))
 }
 
 async fn serve(app: Router) -> String {
@@ -66,7 +47,7 @@ async fn serve(app: Router) -> String {
 }
 
 async fn spawn_oauth(store: Arc<MemStore>) -> String {
-    let components = Components::with_config(store, temp_usage("oauth"));
+    let components = Components::with_config(store);
     let app = Router::new()
         .nest("/api/oauth", authorize::router())
         .with_state(Arc::new(components));

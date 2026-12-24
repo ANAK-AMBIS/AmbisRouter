@@ -152,10 +152,14 @@ fn body_key<'a>(body: &'a Value, keys: &[&str]) -> Option<&'a Value> {
 }
 
 fn db_value(body: &Value, keys: &[&str]) -> Value {
-    body_key(body, keys).cloned().unwrap_or_else(|| json!([]))
+    body_key(body, keys).cloned().unwrap_or(Value::Null)
 }
 
-fn parse<T: DeserializeOwned>(value: Value, label: &str) -> Result<T, ApiError> {
+/// Bagian yang tidak ada di file cadangan berarti kosong.
+fn parse<T: DeserializeOwned + Default>(value: Value, label: &str) -> Result<T, ApiError> {
+    if value.is_null() {
+        return Ok(T::default());
+    }
     serde_json::from_value(value).map_err(|e| ApiError::bad(format!("invalid {label}: {e}")))
 }
 
@@ -178,6 +182,7 @@ pub async fn database_export(State(state): State<Arc<Components>>) -> Response {
             "combos": snap.combos,
             "modelAliases": snap.aliases,
             "customModels": snap.custom_models,
+            "disabledModels": snap.disabled_models,
             "mitmAlias": snap.mitm_alias,
             "pricing": snap.pricing,
         }),
@@ -211,23 +216,25 @@ fn snapshot_from_database(body: &Value) -> Result<Snapshot, ApiError> {
             db_value(body, &["customModels", "custom_models"]),
             "customModels",
         )?,
-        disabled_models: HashMap::new(),
+        disabled_models: parse(
+            db_value(body, &["disabledModels", "disabled_models"]),
+            "disabledModels",
+        )?,
         mitm_alias: parse(db_value(body, &["mitmAlias", "mitm_alias"]), "mitmAlias")?,
         proxy_pools: parse(db_value(body, &["proxyPools", "proxy_pools"]), "proxyPools")?,
-        usage_history: Vec::new(),
-        request_details: Vec::new(),
     })
 }
 
-/// POST /api/settings/database — destruktif, menimpa seluruh snapshot.
+/// POST /api/settings/database — menimpa seluruh config; isi lamanya dicadangkan dulu.
 pub async fn database_import(
     State(state): State<Arc<Components>>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
     let mut snap = snapshot_from_database(&body)?;
     crate::setup::keep_access(&mut snap.settings, &state.loader.snapshot().settings);
-    // ponytail: irrevocable — snapshot lama (termasuk usage) tak bisa dikembalikan.
+    crate::database::make_unique(&mut snap);
+    let backup = state.db.backup("restore")?;
     state.config.save(&snap)?;
     state.loader.invalidate();
-    Ok(json_response(json!({ "success": true }), false))
+    Ok(json_response(json!({ "success": true, "backup": backup }), false))
 }

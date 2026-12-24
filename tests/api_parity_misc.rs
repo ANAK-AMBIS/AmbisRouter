@@ -1,31 +1,25 @@
+use ambis_router::{WritableConfigStore};
 use ambis_router::admin_api;
-use ambis_router::config_store::JsonConfigStore;
+use ambis_router::database::Database;
 use ambis_router::Components;
 use ambis_router::Snapshot;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
-fn temp_path(tag: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-parity-{tag}-{}-{nanos}.json",
-        std::process::id()
-    ))
+async fn spawn(snap: Snapshot) -> String {
+    spawn_with_history(snap, &[], &[]).await
 }
 
-async fn spawn(snap: Snapshot) -> String {
-    let config_path = temp_path("config");
-    std::fs::write(&config_path, serde_json::to_string(&snap).unwrap()).unwrap();
+async fn spawn_with_history(snap: Snapshot, usage: &[Value], details: &[Value]) -> String {
 
-    let store = Arc::new(JsonConfigStore::new(config_path, PathBuf::new()));
-    let components = Components::with_config(store, temp_path("usage"));
+    let store = Arc::new(Database::in_memory());
+    store.save(&snap).unwrap();
+    let components = Components::with_config(store);
+    components.db.import_usage(usage, false).unwrap();
+    components.db.import_details(details).unwrap();
     let app = admin_api::router().with_state(Arc::new(components));
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -162,6 +156,7 @@ async fn database_export_then_import() {
             "apiKeys",
             "combos",
             "customModels",
+            "disabledModels",
             "mitmAlias",
             "modelAliases",
             "pricing",
@@ -186,10 +181,7 @@ async fn database_export_then_import() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(
-        res.json::<Value>().await.unwrap(),
-        json!({ "success": true })
-    );
+    assert_eq!(res.json::<Value>().await.unwrap()["success"], json!(true));
 
     let again: Value = client
         .get(format!("{base}/settings/database"))
@@ -210,43 +202,40 @@ async fn usage_stats_chart_logs_and_request_details() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64;
-    let snap: Snapshot = serde_json::from_value(json!({
-        "settings": {},
-        "usageHistory": [
-            {
+    let usage = [
+            json!({
                 "id": "u1", "timestamp": now, "provider": "openai", "model": "gpt-4o",
                 "connectionId": "c1", "apiKey": "k1", "endpoint": "/v1/chat/completions",
                 "promptTokens": 100, "completionTokens": 50, "cachedTokens": 10,
                 "cost": 0.01, "status": 200
-            },
-            {
+            }),
+            json!({
                 "id": "u2", "timestamp": now - 1000, "provider": "anthropic", "model": "claude",
                 "connectionId": "c2", "apiKey": "k2", "endpoint": "/v1/messages",
                 "promptTokens": 20, "completionTokens": 5, "cost": 0.02, "status": 500
-            },
-            {
+            }),
+            json!({
                 "id": "u3", "timestamp": now - 3 * 86_400_000, "provider": "openai",
                 "model": "gpt-4o-mini", "connectionId": "c1", "apiKey": "k1",
                 "endpoint": "/v1/chat/completions", "promptTokens": 30,
                 "completionTokens": 5, "cost": 0.03, "status": 200
-            }
-        ],
-        "nodes": [{ "id": "openai", "name": "OpenAI" }],
-        "requestDetails": [
-            {
+            })
+        ];
+    let details = [
+            json!({
                 "id": "d1", "timestamp": now, "provider": "openai", "model": "gpt-4o",
                 "connectionId": "c1", "status": 200,
                 "request": { "secret": "x" }, "providerRequest": { "secret": "y" },
                 "providerResponse": { "secret": "z" }, "response": { "secret": "w" }
-            },
-            {
+            }),
+            json!({
                 "id": "d2", "timestamp": now - 1000, "provider": "anthropic", "model": "claude",
                 "connectionId": "c2", "status": 500, "request": { "secret": "x" }
-            }
-        ],
-    }))
-    .unwrap();
-    let base = spawn(snap).await;
+            })
+    ];
+    let snap: Snapshot =
+        serde_json::from_value(json!({ "nodes": [{ "id": "openai", "name": "OpenAI" }] })).unwrap();
+    let base = spawn_with_history(snap, &usage, &details).await;
     let client = reqwest::Client::new();
 
     let stats: Value = client

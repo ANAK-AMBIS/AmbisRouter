@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{
-    credentials, outbound, target_format, upstream_base, Components, Connection, Format, UsageEvent,
+    credentials, outbound, target_format, upstream_base, Components, Connection, Format,
 };
 
 pub fn router() -> Router<Arc<Components>> {
@@ -276,22 +276,7 @@ fn record(
     status: StatusCode,
     started: Instant,
 ) {
-    let event = UsageEvent {
-        ts_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0),
-        model: model.to_owned(),
-        provider: provider.to_owned(),
-        connection_id: Some(conn.id.clone()),
-        status: status.as_u16(),
-        latency_ms: started.elapsed().as_millis() as u64,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        cached_tokens: 0,
-        saved_tokens: 0,
-    };
-    let _ = state.usage.record(event);
+    crate::usage::Recorder::new(state, model, provider, Some(&conn.id), started).record(status.as_u16(), None);
 }
 
 async fn forward(upstream: reqwest::Response) -> Response {

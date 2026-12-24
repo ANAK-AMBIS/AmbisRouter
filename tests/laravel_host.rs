@@ -1,7 +1,7 @@
 //! Gateway yang jalan di dalam aplikasi Laravel Rust, persis seperti di `main`.
 
 use ambis_router::{app, router, Components, ConfigStore, Snapshot, WritableConfigStore};
-use ambis_router::{config_store::JsonConfigStore, setup};
+use ambis_router::{database::Database, setup};
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 struct Server {
     base: String,
-    config: Arc<JsonConfigStore>,
+    config: Arc<Database>,
     password: String,
     dir: PathBuf,
 }
@@ -18,11 +18,11 @@ struct Server {
 async fn fresh_install() -> Server {
     let dir = std::env::temp_dir().join(format!("ambis-host-{}", ambis_router::secrets::random_text(10)));
     std::env::set_var("JWT_SECRET", "rahasia-khusus-tes-laravel-host");
-    let config = Arc::new(JsonConfigStore::new(dir.join("ambis-config.json"), PathBuf::new()));
+    let config = Arc::new(Database::in_memory());
     let password = setup::ensure_access(&*config).unwrap().password.unwrap();
-    let gateway = router(Components::with_config(config.clone(), dir.join("usage.jsonl")));
+    let gateway = router(Components::with_config(config.clone()));
 
-    let app = app::application(gateway);
+    let app = app::application(gateway, &Database::file(&dir));
     app.boot().await.map_err(|e| format!("{e:?}")).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -151,4 +151,27 @@ async fn unknown_api_paths_are_404_not_html() {
     let missing = client.get(format!("{}/assets/tidak-ada.js", server.base)).send().await.unwrap();
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     let _ = std::fs::remove_dir_all(&server.dir);
+}
+
+#[tokio::test]
+async fn laravel_queries_the_same_database() {
+    // Folder rumah boleh berisi spasi, persen, dan pagar.
+    let name = format!("ambis host 100%25 #1 {}", ambis_router::secrets::random_text(10));
+    let dir = std::env::temp_dir().join(name);
+    let components = Components::open(&dir).unwrap();
+    setup::ensure_access(&*components.config).unwrap();
+    let config = components.config.clone();
+    let app = app::application(router(components), &Database::file(&dir));
+    app.boot().await.map_err(|e| format!("{e:?}")).unwrap();
+
+    let keys = app.scope(async || laravel::db::table("apiKeys").count().await).await;
+    assert_eq!(keys.map_err(|e| format!("{e:?}")).unwrap(), 1);
+    // Koneksi Laravel yang masih terbuka tidak mengunci gateway.
+    let mut snap = config.load().unwrap();
+    snap.api_keys.clear();
+    config.save(&snap).unwrap();
+    let keys = app.scope(async || laravel::db::table("apiKeys").count().await).await;
+    assert_eq!(keys.map_err(|e| format!("{e:?}")).unwrap(), 0);
+    drop((app, config));
+    let _ = std::fs::remove_dir_all(&dir);
 }

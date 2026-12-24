@@ -10,7 +10,6 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 #[derive(Default)]
@@ -68,17 +67,6 @@ async fn serve(app: Router) -> String {
     base
 }
 
-fn temp_usage(tag: &str) -> std::path::PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-video-{tag}-{}-{nanos}.jsonl",
-        std::process::id()
-    ))
-}
-
 async fn spawn(with_conn: bool) -> (String, Arc<Mutex<Seen>>) {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let upstream = serve(
@@ -111,9 +99,7 @@ async fn spawn(with_conn: bool) -> (String, Arc<Mutex<Seen>>) {
     let app = Router::new()
         .nest("/v1", media_video::router())
         .with_state(Arc::new(Components::from_store(
-            Arc::new(StaticStore(snapshot)),
-            temp_usage("core"),
-        )));
+            Arc::new(StaticStore(snapshot)))));
     (serve(app).await, seen)
 }
 

@@ -24,6 +24,20 @@ const SECRET_SUFFIXES: &[&str] = &[
     "sudoencrypted",
 ];
 
+/// Tulis file rahasia. Di Unix hanya pemiliknya yang bisa membaca; di Windows folder profil
+/// pengguna sudah tertutup untuk akun lain.
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
+}
+
 /// `apiKey`, `api_key`, `mimoPassToken`, `clientSecret`, ... (huruf besar/kecil dan `_`/`-` bebas).
 pub fn is_secret_key(key: &str) -> bool {
     let name: String = key

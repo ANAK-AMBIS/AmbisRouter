@@ -1,22 +1,10 @@
-use ambis_router::{config_store::JsonConfigStore, oauth, Components, Snapshot};
+use ambis_router::{ConfigStore};
+use ambis_router::{database::Database, oauth, Components, Snapshot};
 use axum::{http::StatusCode, routing::get, Json, Router};
 use base64::Engine;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
-
-fn temp_path(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-oauth-web-{tag}-{}-{}.json",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
-}
 
 async fn listen(app: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -27,18 +15,16 @@ async fn listen(app: Router) -> String {
     format!("http://{addr}")
 }
 
-async fn spawn(tag: &str) -> (String, PathBuf) {
-    let config_path = temp_path(tag);
-    std::fs::write(&config_path, serde_json::to_string(&Snapshot::default()).unwrap()).unwrap();
-    let store = Arc::new(JsonConfigStore::new(config_path.clone(), PathBuf::new()));
-    let components = Components::with_config(store, temp_path("usage"));
+async fn spawn(_tag: &str) -> (String, Arc<Database>) {
+    let store = Arc::new(Database::in_memory());
+    let components = Components::with_config(store.clone());
     // Lead wiring: mod.rs `merge(web::router())`; test ini pasang route langsung.
     let app: Router = oauth::web::router().with_state(Arc::new(components));
-    (listen(app).await, config_path)
+    (listen(app).await, store)
 }
 
-fn persisted(path: &PathBuf) -> Snapshot {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+fn persisted(db: &Database) -> Snapshot {
+    db.load().unwrap()
 }
 
 fn jwt(email: &str) -> String {
@@ -57,7 +43,7 @@ async fn chatgpt_web_import_verifies_mock_and_hides_cookie() {
     .await;
     std::env::set_var("OAUTH_CHATGPT_WEB_BASE_URL", &mock);
 
-    let (base, path) = spawn("chatgpt").await;
+    let (base, db) = spawn("chatgpt").await;
     let secret = "SUPER_SECRET_SESSION";
     let res = reqwest::Client::new()
         .post(format!("{base}/chatgpt-web/import"))
@@ -80,7 +66,7 @@ async fn chatgpt_web_import_verifies_mock_and_hides_cookie() {
         .get("cookie")
         .is_none());
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap
         .connections
         .iter()
@@ -119,7 +105,7 @@ async fn gemini_web_import_verifies_mock_and_hides_cookie() {
     .await;
     std::env::set_var("OAUTH_GEMINI_WEB_BASE_URL", &mock);
 
-    let (base, path) = spawn("gemini").await;
+    let (base, db) = spawn("gemini").await;
     let secret = "SECRET_PSID";
     let res = reqwest::Client::new()
         .post(format!("{base}/gemini-web/import"))
@@ -139,7 +125,7 @@ async fn gemini_web_import_verifies_mock_and_hides_cookie() {
     assert_eq!(body["connection"]["authType"], json!("cookie"));
     assert!(body["connection"]["data"].get("cookie").is_none());
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap
         .connections
         .iter()
@@ -178,7 +164,7 @@ async fn antigravity_import_verifies_mock_and_hides_tokens() {
     .await;
     std::env::set_var("OAUTH_ANTIGRAVITY_BASE_URL", &mock);
 
-    let (base, path) = spawn("antigravity").await;
+    let (base, db) = spawn("antigravity").await;
     let access = "ANTIGRAVITY_ACCESS_SECRET";
     let refresh = "ANTIGRAVITY_REFRESH_SECRET";
     let id_token = jwt("claim@example.com");
@@ -209,7 +195,7 @@ async fn antigravity_import_verifies_mock_and_hides_tokens() {
         .get("idToken")
         .is_none());
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap
         .connections
         .iter()

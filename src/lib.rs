@@ -5,10 +5,11 @@ pub mod app;
 pub mod chat;
 pub mod combo;
 pub mod config;
-pub mod config_store;
 pub mod contracts;
 pub mod dashboard;
 pub mod dashboard_auth;
+pub mod database;
+mod legacy;
 pub mod local_guard;
 pub mod media;
 pub mod media_extra;
@@ -33,16 +34,15 @@ use axum::{
     Json, Router,
 };
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use account::CooldownAccountPicker;
 use combo::FallbackComboStrategy;
-use config_store::JsonConfigStore;
 use config::ConfigLoader;
+use database::Database;
 use model::ComboModelResolver;
-use usage::{read_events, JsonlUsageWriter};
 
 /// Config source statis. Dipakai test dan mode tanpa DB 9router.
 pub struct StaticStore(pub Snapshot);
@@ -60,55 +60,39 @@ pub struct Components {
     pub resolver: Arc<dyn ModelResolver>,
     pub picker: Arc<dyn AccountPicker>,
     pub combo: Arc<dyn ComboStrategy>,
-    pub usage: Arc<dyn UsageWriter>,
-    pub usage_path: PathBuf,
+    pub db: Arc<Database>,
 }
 
 impl Components {
-    /// Test gateway: baca dari store yang diinject, config writer tidak dipakai.
-    pub fn from_store(store: Arc<dyn ConfigStore>, usage_path: PathBuf) -> Self {
-        let config: Arc<dyn WritableConfigStore> = Arc::new(JsonConfigStore::new(
-            data_dir().join("ambis-config.json"),
-            PathBuf::new(),
-        ));
-        Self::build(
-            Arc::new(ConfigLoader::new(store, Duration::from_secs(5))),
-            config,
-            usage_path,
-        )
+    /// Aplikasi sungguhan: config dan riwayat pemakaian di satu database di folder data.
+    pub fn open(dir: &Path) -> Result<Self, BridgeError> {
+        let db = Arc::new(Database::open(dir)?);
+        Ok(Self::build(db.clone(), db.clone(), db))
+    }
+
+    /// Test gateway: baca config dari store yang diinject, sisanya di memori.
+    pub fn from_store(store: Arc<dyn ConfigStore>) -> Self {
+        let db = Arc::new(Database::in_memory());
+        Self::build(store, db.clone(), db)
     }
 
     /// Test CRUD API: loader dan writer memakai source yang sama.
-    pub fn with_config(config: Arc<dyn WritableConfigStore>, usage_path: PathBuf) -> Self {
-        Self::build(
-            Arc::new(ConfigLoader::new(config.clone(), Duration::from_secs(5))),
-            config,
-            usage_path,
-        )
-    }
-
-    pub fn from_env() -> Self {
-        let dir = data_dir();
-        let config: Arc<dyn WritableConfigStore> = Arc::new(JsonConfigStore::new(
-            dir.join("ambis-config.json"),
-            dir.join("db").join("data.sqlite"),
-        ));
-        Self::with_config(config, dir.join("usage.jsonl"))
+    pub fn with_config(config: Arc<dyn WritableConfigStore>) -> Self {
+        Self::build(config.clone(), config, Arc::new(Database::in_memory()))
     }
 
     fn build(
-        loader: Arc<ConfigLoader>,
+        store: Arc<dyn ConfigStore>,
         config: Arc<dyn WritableConfigStore>,
-        usage_path: PathBuf,
+        db: Arc<Database>,
     ) -> Self {
         Self {
-            loader,
+            loader: Arc::new(ConfigLoader::new(store, Duration::from_secs(5))),
             config,
             resolver: Arc::new(ComboModelResolver::new()),
             picker: Arc::new(CooldownAccountPicker::new()),
             combo: Arc::new(FallbackComboStrategy::new()),
-            usage: Arc::new(JsonlUsageWriter::new(usage_path.clone())),
-            usage_path,
+            db,
         }
     }
 }
@@ -208,23 +192,12 @@ async fn health(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
     }))
 }
 
-async fn stats(State(state): State<Arc<Components>>) -> Result<Json<serde_json::Value>, Response> {
-    let events = match read_events(&state.usage_path) {
-        Ok(events) => events,
-        Err(e) => {
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-                .into_response())
-        }
-    };
-    let total_prompt: u64 = events.iter().map(|e| e.prompt_tokens).sum();
-    let total_completion: u64 = events.iter().map(|e| e.completion_tokens).sum();
+async fn stats(State(state): State<Arc<Components>>) -> ApiResult {
+    let stats = state.db.usage_stats(None)?;
     Ok(Json(json!({
-        "requests": events.len(),
-        "prompt_tokens": total_prompt,
-        "completion_tokens": total_completion,
+        "requests": stats["totalRequests"],
+        "prompt_tokens": stats["totalPromptTokens"],
+        "completion_tokens": stats["totalCompletionTokens"],
     })))
 }
 

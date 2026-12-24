@@ -35,7 +35,10 @@ impl ConfigLoader {
                 *cache = (Some(Instant::now()), Arc::new(snap));
                 Arc::clone(&cache.1)
             }
-            Err(_) => Arc::clone(&cache.1),
+            Err(error) => {
+                tracing::error!(%error, "config gagal dibaca; memakai yang terakhir");
+                Arc::clone(&cache.1)
+            }
         }
     }
 }

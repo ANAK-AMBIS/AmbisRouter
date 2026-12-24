@@ -136,6 +136,9 @@ pub async fn create(
         ..Default::default()
     };
     let mut snap = state.loader.snapshot().as_ref().clone();
+    if snap.api_keys.iter().any(|k| k.key == api_key.key || k.id == api_key.id) {
+        return Err(ApiError::bad("API key ini sudah ada"));
+    }
     snap.api_keys.push(api_key.clone());
     state.config.save(&snap)?;
     state.loader.invalidate();

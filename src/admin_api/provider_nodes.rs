@@ -23,6 +23,7 @@ fn node_json(node: &ProviderNode) -> Value {
         "name": node.name,
         "baseUrl": node.base_url,
         "apiType": node.api_type,
+        "prefix": node.prefix.as_ref().unwrap_or(&node.id),
     })
 }
 
@@ -52,6 +53,7 @@ fn node_from_body(body: &Value, id_override: Option<String>) -> Result<ProviderN
         name,
         base_url: pick_str(obj, &["baseUrl", "base_url"]).map(str::to_owned),
         api_type: pick_str(obj, &["apiType", "api_type"]).map(str::to_owned),
+        prefix: None,
     })
 }
 

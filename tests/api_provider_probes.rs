@@ -11,7 +11,6 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 const SECRET: &str = "sk-probe-secret-123";
@@ -40,17 +39,6 @@ async fn models_fail() -> (StatusCode, Json<Value>) {
     (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "boom" })))
 }
 
-fn temp_usage() -> std::path::PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-provider-probes-{}-{nanos}.jsonl",
-        std::process::id()
-    ))
-}
-
 async fn serve(app: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -73,9 +61,7 @@ where
     let app = Router::new()
         .nest("/api", provider_probes::router())
         .with_state(Arc::new(Components::from_store(
-            Arc::new(StaticStore(build(&upstream))),
-            temp_usage(),
-        )));
+            Arc::new(StaticStore(build(&upstream))))));
     (serve(app).await, seen)
 }
 

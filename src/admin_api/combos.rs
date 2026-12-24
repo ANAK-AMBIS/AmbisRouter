@@ -102,6 +102,9 @@ pub async fn create(
     };
 
     let mut snap = state.loader.snapshot().as_ref().clone();
+    if snap.combos.iter().any(|c| c.name == combo.name || c.id == combo.id) {
+        return Err(ApiError::bad(format!("combo {} sudah ada", combo.name)));
+    }
     snap.combos.push(combo.clone());
     state.config.save(&snap)?;
     state.loader.invalidate();

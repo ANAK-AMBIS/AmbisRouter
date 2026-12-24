@@ -262,6 +262,9 @@ fn read_json_safe(path: &Path) -> Option<Value> {
 }
 
 fn legacy_payloads(paths: &crate::paths::Paths) -> [Option<Value>; 4] {
+    if !paths.imports_legacy() {
+        return [None, None, None, None];
+    }
     [
         read_json_safe(&paths.legacy_main()),
         read_json_safe(&paths.legacy_usage()),

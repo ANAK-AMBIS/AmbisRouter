@@ -1,7 +1,7 @@
 //! Endpoint chat gateway: /v1/chat/completions, /v1/messages, /v1/responses, /v1/responses/compact.
 //! Provider tiruan di 127.0.0.1 merekam path, auth, dan body yang ia terima.
 
-use ambis_router::{chat, usage::read_events, Combo, Components, Connection, Snapshot, StaticStore};
+use ambis_router::{chat, database::Database, Combo, Components, Connection, Snapshot, StaticStore};
 use axum::{
     body::Bytes,
     extract::State,
@@ -11,7 +11,6 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 #[derive(Default)]
@@ -54,17 +53,6 @@ async fn serve(app: Router) -> String {
     base
 }
 
-fn temp_usage(tag: &str) -> std::path::PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-native-{tag}-{}-{nanos}.jsonl",
-        std::process::id()
-    ))
-}
-
 fn conn(provider: &str) -> Connection {
     Connection {
         id: "conn-1".into(),
@@ -98,9 +86,7 @@ async fn spawn(connections: Vec<Connection>) -> (String, Arc<Mutex<Seen>>) {
             Arc::new(StaticStore(Snapshot {
                 connections,
                 ..Default::default()
-            })),
-            temp_usage("native"),
-        )));
+            })))));
     (serve(app).await, seen)
 }
 
@@ -223,7 +209,7 @@ async fn picky(State(calls): State<Arc<Mutex<Vec<String>>>>, headers: HeaderMap)
 struct Gateway {
     base: String,
     calls: Arc<Mutex<Vec<String>>>,
-    usage: std::path::PathBuf,
+    db: Arc<Database>,
 }
 
 /// Gateway dengan akun `(id, provider, kunci, prioritas)` di depan provider `picky`.
@@ -243,11 +229,10 @@ async fn gateway(accounts: &[(&str, &str, &str, i32)], edit: impl FnOnce(&mut Sn
         ..Default::default()
     };
     edit(&mut snap);
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let usage = temp_usage(&format!("gw{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let state = Components::from_store(Arc::new(StaticStore(snap)), usage.clone());
+    let state = Components::from_store(Arc::new(StaticStore(snap)));
+    let db = state.db.clone();
     let app = Router::new().nest("/v1", chat::router()).with_state(Arc::new(state));
-    Gateway { base: serve(app).await, calls, usage }
+    Gateway { base: serve(app).await, calls, db }
 }
 
 impl Gateway {
@@ -284,11 +269,14 @@ async fn real_tokens_are_recorded_when_the_stream_ends() {
     let gw = gateway(&[("a", "openai", "ok", 0)], |_| {}).await;
     let text = gw.ask("messages", "openai/m").await.text().await.unwrap();
     assert!(text.contains("message_stop"), "{text}");
-    let events = read_events(&gw.usage).unwrap();
-    assert_eq!(events.len(), 1);
-    let e = &events[0];
-    assert_eq!((e.prompt_tokens, e.completion_tokens, e.cached_tokens), (40, 2, 30));
-    assert_eq!((e.status, e.connection_id.as_deref(), e.model.as_str()), (200, Some("a"), "m"));
+    let rows = gw.db.recent_usage(10).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(
+        json!([row["promptTokens"], row["completionTokens"], row["cachedTokens"]]),
+        json!([40, 2, 30])
+    );
+    assert_eq!(json!([row["status"], row["connectionId"], row["model"]]), json!([200, "a", "m"]));
 }
 
 #[tokio::test]
@@ -299,7 +287,7 @@ async fn when_every_account_fails_the_client_sees_the_provider_error() {
     let body: Value = res.json().await.unwrap();
     assert_eq!(body["error"], json!({ "type": "rate_limit_error", "message": "kuota habis" }));
     assert_eq!(gw.calls(), ["bad-1", "bad-2"]);
-    assert_eq!(read_events(&gw.usage).unwrap()[0].status, 429);
+    assert_eq!(gw.db.recent_usage(1).unwrap()[0]["status"], 429);
     // Semua akun sedang istirahat: tetap dicoba, bukan ditolak tanpa bertanya.
     gw.ask("messages", "openai/m").await;
     assert_eq!(gw.calls().len(), 2);

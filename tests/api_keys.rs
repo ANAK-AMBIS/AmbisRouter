@@ -1,4 +1,4 @@
-use ambis_router::{admin_api::keys, config_store::JsonConfigStore, Components};
+use ambis_router::{admin_api::keys, database::Database, Components};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -14,11 +14,9 @@ fn components(label: &str) -> (Arc<Components>, std::path::PathBuf) {
         .as_nanos();
     let tag = format!("ambis-api-{label}-{}-{nanos}", std::process::id());
     let path = std::env::temp_dir().join(format!("{tag}.json"));
-    let config = Arc::new(JsonConfigStore::new(path.clone(), std::path::PathBuf::new()));
+    let config = Arc::new(Database::in_memory());
     let state = Arc::new(Components::with_config(
-        config,
-        std::env::temp_dir().join(format!("{tag}.jsonl")),
-    ));
+        config));
     (state, path)
 }
 

@@ -5,19 +5,7 @@ use ambis_router::{router, Components, Connection, Snapshot, StaticStore};
 use axum::{body::Bytes, extract::State, http::StatusCode, Json};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
-
-fn temp_usage(tag: &str) -> std::path::PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-body-{tag}-{}-{nanos}.jsonl",
-        std::process::id()
-    ))
-}
 
 async fn serve(app: axum::Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -62,7 +50,7 @@ async fn spawn() -> (String, Arc<Mutex<usize>>) {
         }),
     });
 
-    let components = Components::from_store(Arc::new(StaticStore(snapshot)), temp_usage("chat"));
+    let components = Components::from_store(Arc::new(StaticStore(snapshot)));
     (serve(router(components)).await, seen)
 }
 

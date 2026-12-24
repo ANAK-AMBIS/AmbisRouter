@@ -1,14 +1,13 @@
 //! Integrasi ringan untuk port ECDH/token Xiaomi MiMo. Tanpa jaringan nyata:
 //! env `OAUTH_XIAOMI_MIMO_BASE_URL` dihapus selama test, jadi mode stub.
 
+use ambis_router::{ConfigStore};
 use ambis_router::oauth::{self, mimo_ecdh};
-use ambis_router::{config_store::JsonConfigStore, Components, Snapshot};
+use ambis_router::{database::Database, Components, Snapshot};
 use axum::{http::StatusCode, Router};
 use base64::Engine;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
 static ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -33,17 +32,6 @@ fn restore_env(previous: Option<String>) {
     }
 }
 
-fn temp_path(tag: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-mimo-{tag}-{}-{nanos}.json",
-        std::process::id()
-    ))
-}
-
 async fn serve(app: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -51,17 +39,15 @@ async fn serve(app: Router) -> String {
     base
 }
 
-async fn spawn(tag: &str) -> (String, PathBuf) {
-    let config_path = temp_path(tag);
-    std::fs::write(&config_path, serde_json::to_string(&Snapshot::default()).unwrap()).unwrap();
-    let store = Arc::new(JsonConfigStore::new(config_path.clone(), PathBuf::new()));
-    let components = Components::with_config(store, temp_path("usage"));
+async fn spawn(_tag: &str) -> (String, Arc<Database>) {
+    let store = Arc::new(Database::in_memory());
+    let components = Components::with_config(store.clone());
     let app = mimo_ecdh::router().with_state(Arc::new(components));
-    (serve(app).await, config_path)
+    (serve(app).await, store)
 }
 
-fn persisted(path: &PathBuf) -> Snapshot {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+fn persisted(db: &Database) -> Snapshot {
+    db.load().unwrap()
 }
 
 fn mimo_conn<'a>(snap: &'a Snapshot) -> &'a ambis_router::Connection {
@@ -75,7 +61,7 @@ fn mimo_conn<'a>(snap: &'a Snapshot) -> &'a ambis_router::Connection {
 async fn ecdh_authorize_callback_and_token_valid_payload() {
     let previous = take_env();
     let _guard = env_lock();
-    let (base, path) = spawn("valid").await;
+    let (base, db) = spawn("valid").await;
     let client = reqwest::Client::new();
 
     let auth: Value = client
@@ -139,7 +125,7 @@ async fn ecdh_authorize_callback_and_token_valid_payload() {
     assert_eq!(token["connection"]["authType"], json!("oauth"));
     assert_eq!(token["connection"]["email"], json!("u1@xiaomi"));
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = mimo_conn(&snap);
     assert_eq!(conn.data["accessToken"], json!(secret));
     assert_eq!(conn.data["providerSpecificData"]["uid"], json!("u1"));
@@ -189,7 +175,7 @@ async fn invalid_payload_returns_400() {
 async fn token_response_contains_no_secret() {
     let previous = take_env();
     let _guard = env_lock();
-    let (base, path) = spawn("secret").await;
+    let (base, db) = spawn("secret").await;
     let secret = "sk-jangan-pernah-muncul";
 
     let res = reqwest::Client::new()
@@ -216,7 +202,7 @@ async fn token_response_contains_no_secret() {
     assert!(data["providerSpecificData"].get("sk").is_none());
     assert!(data["providerSpecificData"].get("accessToken").is_none());
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = mimo_conn(&snap);
     assert_eq!(conn.data["accessToken"], json!(secret));
     assert_eq!(
@@ -228,10 +214,8 @@ async fn token_response_contains_no_secret() {
 
 #[tokio::test]
 async fn mimo_router_does_not_collide_with_imports_router() {
-    let config_path = temp_path("merge");
-    std::fs::write(&config_path, serde_json::to_string(&Snapshot::default()).unwrap()).unwrap();
-    let store = Arc::new(JsonConfigStore::new(config_path, PathBuf::new()));
-    let components = Components::with_config(store, temp_path("usage"));
+    let store = Arc::new(Database::in_memory());
+    let components = Components::with_config(store);
     // merge() panic bila ada path+method yang sama.
     let app = Router::new()
         .merge(oauth::imports::router())

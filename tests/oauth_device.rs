@@ -23,12 +23,6 @@ impl WritableConfigStore for MemStore {
         *self.0.lock().unwrap() = snap.clone();
         Ok(())
     }
-
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError> {
-        let snap = other.load()?;
-        self.save(&snap)?;
-        Ok(snap)
-    }
 }
 
 fn unique(prefix: &str) -> String {
@@ -36,14 +30,6 @@ fn unique(prefix: &str) -> String {
         "{prefix}-{}",
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
-}
-
-fn temp_usage_path(tag: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-oauth-device-{tag}-{}-{}.jsonl",
-        std::process::id(),
-        unique("t")
-    ))
 }
 
 fn jwt_with_email(email: &str) -> String {
@@ -62,7 +48,7 @@ async fn serve(app: Router) -> String {
 }
 
 async fn spawn_oauth(store: Arc<MemStore>) -> String {
-    let components = Components::with_config(store, temp_usage_path("api"));
+    let components = Components::with_config(store);
     let app = Router::new()
         .nest("/api/oauth", device::router())
         .with_state(Arc::new(components));

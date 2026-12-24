@@ -13,13 +13,17 @@ use laravel::http::middleware::{
     TrimStrings, TrustHosts,
 };
 use laravel::Application;
+use std::path::Path;
 use tower::ServiceExt;
 
-pub fn application(gateway: Router) -> Application {
+/// `database` dipakai bersama gateway, jadi rute gaya Laravel bisa langsung memakai `laravel::db`.
+pub fn application(gateway: Router, database: &Path) -> Application {
     Application::configure()
         // Hanya nilai di sini yang dibaca. Tanpa ini, `.env` di folder tempat exe dijalankan
         // (misalnya milik proyek Laravel lain) ikut mengatur server.
         .replace_env(Env::from_iter([
+            ("DB_CONNECTION", "sqlite"),
+            ("DATABASE_URL", &database_url(database)),
             ("APP_NAME", "AmbisRouter"),
             ("APP_ENV", "production"),
             ("APP_DEBUG", "false"),
@@ -54,6 +58,12 @@ pub fn application(gateway: Router) -> Application {
             });
         })
         .create()
+}
+
+fn database_url(path: &Path) -> String {
+    // Karakter yang punya arti di URL; nama folder boleh memakainya.
+    let path = path.to_string_lossy().replace('%', "%25").replace('?', "%3F").replace('#', "%23");
+    format!("sqlite://{path}?mode=rw&journal_mode=wal")
 }
 
 /// Teruskan request ke gateway tanpa sisa routing Laravel: parameter `{*path}` yang terbawa

@@ -15,19 +15,7 @@ use axum::{
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
-
-fn temp_usage(tag: &str) -> std::path::PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "ambis-media-{tag}-{}-{nanos}.jsonl",
-        std::process::id()
-    ))
-}
 
 async fn serve(app: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -100,7 +88,7 @@ fn snapshot(base_url: &str, provider: &str, format: &str, key: &str, model: &str
 }
 
 async fn spawn_media(snap: Snapshot) -> String {
-    let components = Components::from_store(Arc::new(StaticStore(snap)), temp_usage("media"));
+    let components = Components::from_store(Arc::new(StaticStore(snap)));
     let app = Router::new()
         .nest("/v1", media_extra::router())
         .with_state(Arc::new(components));

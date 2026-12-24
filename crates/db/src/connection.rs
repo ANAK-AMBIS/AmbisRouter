@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{params_from_iter, Connection as Sqlite, OpenFlags, Row};
+use rusqlite::{params_from_iter, Connection as Sqlite, OpenFlags, Row, TransactionBehavior};
 use serde_json::Value;
 
 use crate::error::Result;
@@ -29,7 +29,10 @@ impl Connection {
     /// menjalankan migrasi bila perlu.
     pub fn open(paths: Paths) -> Result<Self> {
         paths.ensure_dirs()?;
-        let connection = Self::open_file(&paths.data_file())?;
+        let file = paths.data_file();
+        make_private(&file, &paths.backups_dir())?;
+        let mut connection = Self::open_file(&file)?;
+        connection.paths = paths;
         connection.migrate()?;
         Ok(connection)
     }
@@ -149,7 +152,9 @@ impl Connection {
         &mut self,
         body: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        let transaction = self.inner.transaction()?;
+        // Langsung ambil kunci tulis: transaksi yang membaca dulu lalu menulis akan gagal tanpa
+        // menunggu kalau proses lain sempat menulis di antaranya.
+        let transaction = self.inner.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = body(&transaction)?;
         transaction.commit()?;
         Ok(value)
@@ -250,6 +255,20 @@ impl Connection {
     fn migrate(&self) -> Result<()> {
         crate::migrate::run_migration_once(self)
     }
+}
+
+/// Isinya kredensial. Di Unix hanya pemiliknya yang bisa membaca (file `-wal` mengikuti izin file
+/// utamanya); di Windows folder profil sudah tertutup untuk akun lain.
+#[cfg(unix)]
+fn make_private(file: &Path, backups: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(file)?;
+    std::fs::set_permissions(backups, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn make_private(_file: &Path, _backups: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Parameter binding: string dibersihkan dari NUL, angka/boolean/null dipetakan langsung.

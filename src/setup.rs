@@ -83,18 +83,12 @@ pub(crate) fn set_extra(settings: &mut Settings, key: &str, value: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config_store::JsonConfigStore;
+    use crate::database::Database;
     use crate::ConfigStore;
-    use std::path::PathBuf;
-
-    fn store(tag: &str) -> JsonConfigStore {
-        let dir = std::env::temp_dir().join(format!("ambis-setup-{tag}-{}", crate::secrets::random_text(8)));
-        JsonConfigStore::new(dir.join("ambis-config.json"), PathBuf::new())
-    }
 
     #[test]
     fn first_run_creates_password_and_key_once() {
-        let store = store("first");
+        let store = Database::in_memory();
         let first = ensure_access(&store).unwrap();
         let password = first.password.unwrap();
         assert_eq!(password.len(), 16);
@@ -107,17 +101,6 @@ mod tests {
 
         let second = ensure_access(&store).unwrap();
         assert!(second.password.is_none() && second.api_key.is_none());
-        let _ = std::fs::remove_dir_all(store.path.parent().unwrap());
-    }
-
-    #[test]
-    fn broken_config_is_an_error_not_overwritten() {
-        let store = store("broken");
-        std::fs::create_dir_all(store.path.parent().unwrap()).unwrap();
-        std::fs::write(&store.path, "{ rusak").unwrap();
-        assert!(ensure_access(&store).is_err());
-        assert_eq!(std::fs::read_to_string(&store.path).unwrap(), "{ rusak");
-        let _ = std::fs::remove_dir_all(store.path.parent().unwrap());
     }
 
     #[test]

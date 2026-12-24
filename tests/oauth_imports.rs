@@ -1,28 +1,14 @@
-use ambis_router::{config_store::JsonConfigStore, oauth, Components, Snapshot};
+use ambis_router::{ConfigStore};
+use ambis_router::{database::Database, oauth, Components, Snapshot};
 use axum::{http::StatusCode, Router};
 use base64::Engine;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 
-fn temp_path(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-oauth-{tag}-{}-{}.json",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
-}
-
-async fn spawn(tag: &str) -> (String, PathBuf) {
-    let config_path = temp_path(tag);
-    std::fs::write(&config_path, serde_json::to_string(&Snapshot::default()).unwrap()).unwrap();
-    let store = Arc::new(JsonConfigStore::new(config_path.clone(), PathBuf::new()));
-    let components = Components::with_config(store, temp_path("usage"));
+async fn spawn(_tag: &str) -> (String, Arc<Database>) {
+    let store = Arc::new(Database::in_memory());
+    let components = Components::with_config(store.clone());
     // Lead wiring: mod.rs `merge(imports::router())`; test ini pasang route langsung.
     let app: Router = oauth::imports::router().with_state(Arc::new(components));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -30,11 +16,11 @@ async fn spawn(tag: &str) -> (String, PathBuf) {
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    (format!("http://{addr}"), config_path)
+    (format!("http://{addr}"), store)
 }
 
-fn persisted(path: &PathBuf) -> Snapshot {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+fn persisted(db: &Database) -> Snapshot {
+    db.load().unwrap()
 }
 
 fn jwt(email: &str) -> String {
@@ -57,7 +43,7 @@ fn jwt(email: &str) -> String {
 
 #[tokio::test]
 async fn codex_import_token_extracts_email_from_jwt_claims() {
-    let (base, path) = spawn("codex-claims").await;
+    let (base, db) = spawn("codex-claims").await;
     let token = jwt("user@example.com");
     let res = reqwest::Client::new()
         .post(format!("{base}/codex/import-token"))
@@ -77,7 +63,7 @@ async fn codex_import_token_extracts_email_from_jwt_claims() {
     assert_eq!(body["connection"]["authType"], json!("access_token"));
     assert!(body["connection"]["data"].get("accessToken").is_none());
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap
         .connections
         .iter()
@@ -122,7 +108,7 @@ async fn codex_bulk_import_counts_imported_and_skipped() {
 
 #[tokio::test]
 async fn cursor_import_stores_oauth_connection() {
-    let (base, path) = spawn("cursor-import").await;
+    let (base, db) = spawn("cursor-import").await;
     let secret = "cursor-access-token-secret";
     let res = reqwest::Client::new()
         .post(format!("{base}/cursor/import"))
@@ -137,7 +123,7 @@ async fn cursor_import_stores_oauth_connection() {
     assert_eq!(body["success"], true);
     assert_eq!(body["connection"]["authType"], json!("oauth"));
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap.connections.iter().find(|c| c.provider == "cursor").unwrap();
     assert_eq!(conn.data["accessToken"], json!(secret));
     assert_eq!(conn.data["providerSpecificData"]["machineId"], json!("machine-1"));
@@ -154,7 +140,7 @@ async fn cursor_import_stores_oauth_connection() {
 
 #[tokio::test]
 async fn kiro_api_key_stores_connection_without_echo() {
-    let (base, path) = spawn("kiro-key").await;
+    let (base, db) = spawn("kiro-key").await;
     let secret = "kiro-api-key-secret";
     let res = reqwest::Client::new()
         .post(format!("{base}/kiro/api-key"))
@@ -169,7 +155,7 @@ async fn kiro_api_key_stores_connection_without_echo() {
     assert_eq!(body["success"], true);
     assert_eq!(body["connection"]["authType"], json!("api_key"));
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap.connections.iter().find(|c| c.provider == "kiro").unwrap();
     assert_eq!(conn.data["accessToken"], json!(secret));
     assert_eq!(
@@ -181,7 +167,7 @@ async fn kiro_api_key_stores_connection_without_echo() {
 
 #[tokio::test]
 async fn gitlab_pat_without_network_still_imports() {
-    let (base, path) = spawn("gitlab-pat").await;
+    let (base, db) = spawn("gitlab-pat").await;
     let secret = "glpat-secret-token";
     // Port 1 = connection refused langsung; verifikasi dilewati, import tetap sukses.
     let res = reqwest::Client::new()
@@ -197,7 +183,7 @@ async fn gitlab_pat_without_network_still_imports() {
     assert_eq!(body["success"], true);
     assert_eq!(body["verified"], json!(false));
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap.connections.iter().find(|c| c.provider == "gitlab").unwrap();
     assert_eq!(conn.data["accessToken"], json!(secret));
     assert_eq!(
@@ -212,7 +198,7 @@ async fn gitlab_pat_without_network_still_imports() {
 
 #[tokio::test]
 async fn iflow_cookie_validates_bxauth_and_hides_secret() {
-    let (base, path) = spawn("iflow-cookie").await;
+    let (base, db) = spawn("iflow-cookie").await;
     let client = reqwest::Client::new();
     let bad = client
         .post(format!("{base}/iflow/cookie"))
@@ -236,7 +222,7 @@ async fn iflow_cookie_validates_bxauth_and_hides_secret() {
     assert_eq!(body["success"], true);
     assert_eq!(body["connection"]["authType"], json!("cookie"));
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap.connections.iter().find(|c| c.provider == "iflow").unwrap();
     assert_eq!(conn.data["cookie"], json!(format!("BXAuth={secret};")));
     assert_eq!(
@@ -247,7 +233,7 @@ async fn iflow_cookie_validates_bxauth_and_hides_secret() {
 
 #[tokio::test]
 async fn xiaomi_api_key_stores_key_and_rejects_bad_format() {
-    let (base, path) = spawn("xiaomi-key").await;
+    let (base, db) = spawn("xiaomi-key").await;
     let client = reqwest::Client::new();
     let bad = client
         .post(format!("{base}/xiaomi-mimo/api-key"))
@@ -274,7 +260,7 @@ async fn xiaomi_api_key_stores_key_and_rejects_bad_format() {
     assert_eq!(body["connection"]["email"], json!("u1@xiaomi"));
     assert_eq!(body["connection"]["authType"], json!("api_key"));
 
-    let snap = persisted(&path);
+    let snap = persisted(&db);
     let conn = snap
         .connections
         .iter()

@@ -22,12 +22,6 @@ impl WritableConfigStore for MemoryStore {
         *self.0.lock().unwrap() = snap.clone();
         Ok(())
     }
-
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError> {
-        let snap = other.load()?;
-        self.save(&snap)?;
-        Ok(snap)
-    }
 }
 
 async fn spawn(state: Arc<Components>) -> String {
@@ -46,7 +40,7 @@ async fn spawn(state: Arc<Components>) -> String {
 #[tokio::test]
 async fn combos_round_trip_and_models_validation() {
     let store = Arc::new(MemoryStore(Mutex::new(Snapshot::default())));
-    let state = Arc::new(Components::with_config(store, std::env::temp_dir()));
+    let state = Arc::new(Components::with_config(store));
     let base = spawn(state).await;
     let client = reqwest::Client::new();
 

@@ -36,12 +36,6 @@ impl WritableConfigStore for MemStore {
         *self.0.lock().unwrap() = snap.clone();
         Ok(())
     }
-
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError> {
-        let snap = other.load()?;
-        self.save(&snap)?;
-        Ok(snap)
-    }
 }
 
 fn temp_path(tag: &str) -> PathBuf {
@@ -63,7 +57,7 @@ async fn serve(app: Router) -> String {
 }
 
 async fn spawn_oauth(store: Arc<MemStore>) -> String {
-    let components = Components::with_config(store, temp_path("usage.jsonl"));
+    let components = Components::with_config(store);
     let app = Router::new()
         .nest("/api/oauth", social_lease::router())
         .with_state(Arc::new(components));

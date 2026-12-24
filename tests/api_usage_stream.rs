@@ -4,20 +4,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
-fn temp_usage_path(tag: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-usage-stream-{tag}-{}-{}.jsonl",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
-}
-
-async fn spawn(snap: Snapshot) -> String {
-    let store = Arc::new(StaticStore(snap));
-    let components = Components::from_store(store, temp_usage_path("api"));
+async fn spawn(rows: Vec<Value>) -> String {
+    let components = Components::from_store(Arc::new(StaticStore(Snapshot::default())));
+    components.db.import_usage(&rows, false).unwrap();
     let app = Router::new()
         .route("/api/usage/stream", get(usage_stream::stream))
         .with_state(Arc::new(components));
@@ -27,15 +16,13 @@ async fn spawn(snap: Snapshot) -> String {
     base
 }
 
-fn sample_snapshot(n: usize) -> Snapshot {
-    let mut snap = Snapshot::default();
-    snap.usage_history = (0..n)
+fn sample(n: usize) -> Vec<Value> {
+    (0..n)
         .map(|i| {
             json!({
-                "id": format!("u{i}"),
                 "timestamp": 1_700_000_000_000i64 + i as i64,
                 "provider": "openai",
-                "model": "gpt-4o-mini",
+                "model": format!("u{i}"),
                 "connectionId": "c1",
                 "apiKey": "sk-SUPER-SECRET",
                 "accessToken": "tok-SUPER-SECRET",
@@ -47,8 +34,7 @@ fn sample_snapshot(n: usize) -> Snapshot {
                 "request": { "messages": [{"role": "user", "content": "BODY-SECRET"}] },
             })
         })
-        .collect();
-    snap
+        .collect()
 }
 
 fn parse_sse(body: &str) -> (String, String) {
@@ -66,7 +52,7 @@ fn parse_sse(body: &str) -> (String, String) {
 
 #[tokio::test]
 async fn sse_returns_200_with_event_stream_headers() {
-    let base = spawn(sample_snapshot(1)).await;
+    let base = spawn(sample(1)).await;
     let res = reqwest::Client::new()
         .get(format!("{base}/api/usage/stream"))
         .send()
@@ -90,7 +76,7 @@ async fn sse_returns_200_with_event_stream_headers() {
 
 #[tokio::test]
 async fn usage_event_carries_valid_json() {
-    let base = spawn(sample_snapshot(2)).await;
+    let base = spawn(sample(2)).await;
     let body = reqwest::Client::new()
         .get(format!("{base}/api/usage/stream"))
         .send()
@@ -111,7 +97,7 @@ async fn usage_event_carries_valid_json() {
 
 #[tokio::test]
 async fn history_is_capped_at_20_latest_entries() {
-    let base = spawn(sample_snapshot(25)).await;
+    let base = spawn(sample(25)).await;
     let body = reqwest::Client::new()
         .get(format!("{base}/api/usage/stream"))
         .send()
@@ -125,14 +111,14 @@ async fn history_is_capped_at_20_latest_entries() {
     let payload: Value = serde_json::from_str(&data).unwrap();
     let history = payload["history"].as_array().unwrap();
     assert_eq!(history.len(), 20);
-    assert_eq!(history[0]["id"], "u24");
-    assert_eq!(history[19]["id"], "u5");
+    assert_eq!(history[0]["model"], "u24");
+    assert_eq!(history[19]["model"], "u5");
     assert_eq!(payload["recent"].as_array().unwrap().len(), 20);
 }
 
 #[tokio::test]
 async fn usage_event_never_leaks_secrets() {
-    let base = spawn(sample_snapshot(3)).await;
+    let base = spawn(sample(3)).await;
     let body = reqwest::Client::new()
         .get(format!("{base}/api/usage/stream"))
         .send()

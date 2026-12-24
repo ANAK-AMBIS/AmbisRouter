@@ -1,5 +1,6 @@
+use ambis_router::{ConfigStore, WritableConfigStore};
 use ambis_router::admin_api;
-use ambis_router::config_store::JsonConfigStore;
+use ambis_router::database::Database;
 use ambis_router::dashboard_auth;
 use ambis_router::{Components, Snapshot};
 use axum::http::header::SET_COOKIE;
@@ -8,7 +9,6 @@ use axum::routing::{get, post};
 use axum::Router;
 use base64::Engine;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -75,16 +75,6 @@ fn token_without_authenticated_claim_rejected() {
     assert!(dashboard_auth::verify_jwt(&token).is_err());
 }
 
-fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "ambis-dashboard-auth-{tag}-{}-{}",
-        std::process::id(),
-        now()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn token_cookie(response: &reqwest::Response) -> String {
     response
         .headers()
@@ -102,15 +92,13 @@ fn token_cookie(response: &reqwest::Response) -> String {
 async fn dashboard_login_logout_reset_and_middleware() {
     secret();
     std::env::remove_var("INITIAL_PASSWORD");
-    let dir = temp_dir("flow");
-    let config_path = dir.join("ambis-config.json");
     let mut snap = Snapshot::default();
     let first = bcrypt::hash("sandi-awal", 4).unwrap();
     snap.settings.apply(&json!({ "requireLogin": true, "password": first }));
-    std::fs::write(&config_path, serde_json::to_string(&snap).unwrap()).unwrap();
 
-    let store = Arc::new(JsonConfigStore::new(config_path.clone(), PathBuf::new()));
-    let components = Arc::new(Components::with_config(store, dir.join("usage.jsonl")));
+    let store = Arc::new(Database::in_memory());
+    store.save(&snap).unwrap();
+    let components = Arc::new(Components::with_config(store.clone()));
     // Spal dengan wiring produksi: router di-nest di `/api`, middleware ada di dalamnya.
     let api = Router::new()
         .route("/auth/status", get(dashboard_auth::status))
@@ -248,8 +236,7 @@ async fn dashboard_login_logout_reset_and_middleware() {
     assert_eq!(reset_cookie, "auth_token=");
     assert!(reset_header.contains("Max-Age=0"));
 
-    let persisted: Snapshot =
-        serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
+    let persisted = store.load().unwrap();
     let hash = persisted.settings.extra["password"].as_str().unwrap();
     assert!(hash.starts_with("$2"));
     assert!(bcrypt::verify("rahasia-baru-123", hash).unwrap());

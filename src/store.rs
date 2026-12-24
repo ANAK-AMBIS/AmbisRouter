@@ -1,4 +1,5 @@
-// Owner: agent-store. Implement `SqliteStore` (ConfigStore) here.
+//! Pembaca database 9router untuk impor. Dibuka hanya-baca; tidak pernah menulis.
+
 use crate::contracts::{
     ApiKey, BridgeError, Combo, ConfigStore, Connection, ProviderNode, Settings, Snapshot,
 };
@@ -6,7 +7,6 @@ use rusqlite::{types::ValueRef, Connection as SqliteConnection, OpenFlags, State
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
-/// 9router config bridge. SQLite dibuka read-only; tidak pernah menulis DB.
 pub struct SqliteStore {
     pub path: PathBuf,
 }
@@ -15,6 +15,42 @@ impl SqliteStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }
+
+    fn open(&self) -> Result<SqliteConnection, BridgeError> {
+        let conn = SqliteConnection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // 9router mungkin sedang jalan dan menulis.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(conn)
+    }
+
+    pub fn usage_history(&self) -> Result<Vec<Value>, BridgeError> {
+        let keys = [
+            "id", "timestamp", "provider", "model", "connectionId", "apiKey", "endpoint",
+            "promptTokens", "completionTokens", "cost", "status",
+        ];
+        load_rows(&self.open()?, "usageHistory", &keys)
+    }
+
+    /// Ringkasan request tanpa isi percakapan: isinya bisa ratusan MB, pribadi, dan tidak pernah
+    /// ditampilkan di sini.
+    pub fn request_details(&self) -> Result<Vec<Value>, BridgeError> {
+        let conn = self.open()?;
+        if prepare(&conn, "requestDetails")?.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut statement = conn.prepare(
+            "SELECT id, timestamp, provider, model, connectionId, status,
+               json_remove(data, '$.request', '$.providerRequest', '$.providerResponse', '$.response') AS data
+             FROM requestDetails WHERE json_valid(data)",
+        )?;
+        let keys = ["id", "timestamp", "provider", "model", "connectionId", "status"];
+        let mut rows = statement.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(row_json(row, &keys));
+        }
+        Ok(out)
+    }
 }
 
 impl ConfigStore for SqliteStore {
@@ -22,7 +58,7 @@ impl ConfigStore for SqliteStore {
         if !self.path.exists() {
             return Ok(Snapshot::default());
         }
-        let conn = SqliteConnection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let conn = self.open()?;
         let mut snap = Snapshot::default();
         load_settings(&conn, &mut snap)?;
         load_connections(&conn, &mut snap)?;
@@ -31,8 +67,6 @@ impl ConfigStore for SqliteStore {
         load_combos(&conn, &mut snap)?;
         load_kv(&conn, &mut snap)?;
         load_proxy_pools(&conn, &mut snap)?;
-        load_usage_history(&conn, &mut snap)?;
-        load_request_details(&conn, &mut snap)?;
         Ok(snap)
     }
 }
@@ -286,7 +320,7 @@ fn row_json(row: &rusqlite::Row<'_>, keys: &[&str]) -> Value {
     for key in keys {
         m.insert((*key).to_owned(), cell(row, key));
     }
-    for key in ["data", "tokens", "meta", "models", "accessAllow"] {
+    for key in ["data", "tokens", "meta"] {
         if let Ok(ValueRef::Text(t)) = row.get_ref(key) {
             if let Ok(v) = serde_json::from_slice::<Value>(t) {
                 m.insert(key.to_owned(), v);
@@ -302,40 +336,25 @@ fn load_proxy_pools(conn: &SqliteConnection, snap: &mut Snapshot) -> Result<(), 
     if let Some(mut st) = prepare(conn, "proxyPools")? {
         let mut rows = st.query([])?;
         while let Some(row) = rows.next()? {
-            snap.proxy_pools.push(row_json(
-                row,
-                &["id", "isActive", "testStatus", "createdAt", "updatedAt"],
-            ));
+            // Alamat dan nama pool ada di JSON `data`; kolom SQL menang.
+            let mut m = obj(json_cell(row, "data", Value::Null));
+            for key in ["id", "testStatus", "createdAt", "updatedAt"] {
+                m.insert(key.into(), cell(row, key));
+            }
+            m.insert("isActive".into(), Value::Bool(truthy(&cell(row, "isActive"))));
+            snap.proxy_pools.push(Value::Object(m));
         }
     }
     Ok(())
 }
 
-fn load_usage_history(conn: &SqliteConnection, snap: &mut Snapshot) -> Result<(), BridgeError> {
-    if let Some(mut st) = prepare(conn, "usageHistory")? {
+fn load_rows(conn: &SqliteConnection, table: &str, keys: &[&str]) -> Result<Vec<Value>, BridgeError> {
+    let mut out = Vec::new();
+    if let Some(mut st) = prepare(conn, table)? {
         let mut rows = st.query([])?;
         while let Some(row) = rows.next()? {
-            snap.usage_history.push(row_json(
-                row,
-                &[
-                    "id", "timestamp", "provider", "model", "connectionId", "apiKey", "endpoint",
-                    "promptTokens", "completionTokens", "cost", "status",
-                ],
-            ));
+            out.push(row_json(row, keys));
         }
     }
-    Ok(())
-}
-
-fn load_request_details(conn: &SqliteConnection, snap: &mut Snapshot) -> Result<(), BridgeError> {
-    if let Some(mut st) = prepare(conn, "requestDetails")? {
-        let mut rows = st.query([])?;
-        while let Some(row) = rows.next()? {
-            snap.request_details.push(row_json(
-                row,
-                &["id", "timestamp", "provider", "model", "connectionId", "status"],
-            ));
-        }
-    }
-    Ok(())
+    Ok(out)
 }

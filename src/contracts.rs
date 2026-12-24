@@ -5,6 +5,7 @@ pub use ambis_shared::{
     Settings, Snapshot, UsageEvent,
 };
 
+use crate::database;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -18,7 +19,6 @@ pub trait ConfigStore: Send + Sync {
 
 pub trait WritableConfigStore: ConfigStore {
     fn save(&self, snap: &Snapshot) -> Result<(), BridgeError>;
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError>;
 }
 
 pub trait ModelResolver: Send + Sync {
@@ -32,10 +32,6 @@ pub trait AccountPicker: Send + Sync {
 
 pub trait ComboStrategy: Send + Sync {
     fn order(&self, routes: Vec<Route>, snap: &Snapshot) -> Vec<Route>;
-}
-
-pub trait UsageWriter: Send + Sync {
-    fn record(&self, event: UsageEvent) -> Result<(), BridgeError>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -85,6 +81,17 @@ impl ApiError {
     }
 }
 
+impl From<ambis_db::Error> for BridgeError {
+    fn from(err: ambis_db::Error) -> Self {
+        match err {
+            ambis_db::Error::Sqlite(e) => Self::Sqlite(e),
+            ambis_db::Error::Io(e) => Self::Io(e),
+            ambis_db::Error::Json(e) => Self::Json(e),
+            other => Self::Config(other.to_string()),
+        }
+    }
+}
+
 impl From<BridgeError> for ApiError {
     fn from(err: BridgeError) -> Self {
         Self::internal(err.to_string())
@@ -113,17 +120,22 @@ fn app_dir(windows: &str, unix: &str) -> PathBuf {
     }
 }
 
-/// `DATA_DIR`, lalu `~/.9router` kalau versi lama AmbisRouter sudah menyimpan config di sana,
+/// `DATA_DIR`, lalu `~/.9router` kalau versi lama AmbisRouter sudah menyimpan data di sana,
 /// lalu folder sendiri. Data milik 9router tidak pernah dipakai bersama.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var("DATA_DIR").ok().filter(|dir| !dir.is_empty()) {
         return PathBuf::from(dir);
     }
     let old = home_dir().join(".9router");
-    if old.join("ambis-config.json").is_file() {
+    if holds_our_data(&old) {
         return old;
     }
     app_dir("AmbisRouter", ".ambis-router")
+}
+
+/// `ambis-config.json` hilang setelah isinya pindah ke SQLite, jadi keduanya diperiksa.
+fn holds_our_data(dir: &std::path::Path) -> bool {
+    dir.join("ambis-config.json").is_file() || database::Database::file(dir).is_file()
 }
 
 /// Database 9router untuk impor: di `DATA_DIR`, atau di tempat 9router biasa menyimpannya.
@@ -132,4 +144,23 @@ pub fn reference_database() -> Option<PathBuf> {
         .into_iter()
         .map(|dir| dir.join("db").join("data.sqlite"))
         .find(|path| path.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_folder_stays_ours_after_the_json_has_moved() {
+        let dir = std::env::temp_dir().join(format!("ambis-lama-{}", crate::secrets::random_text(10)));
+        std::fs::create_dir_all(dir.join("db")).unwrap();
+        std::fs::write(dir.join("db/data.sqlite"), "").unwrap();
+        assert!(!holds_our_data(&dir), "folder 9router biasa bukan milik kita");
+        std::fs::write(dir.join("ambis-config.json"), "{}").unwrap();
+        assert!(holds_our_data(&dir));
+        drop(database::Database::open(&dir).unwrap());
+        assert!(!dir.join("ambis-config.json").exists());
+        assert!(holds_our_data(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

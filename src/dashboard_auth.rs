@@ -62,7 +62,7 @@ pub fn jwt_secret() -> Vec<u8> {
 
     let mut secret = vec![0u8; 32];
     getrandom::getrandom(&mut secret).expect("RNG sistem operasi tersedia");
-    if let Err(err) = crate::config_store::write_private(&path, &secret) {
+    if let Err(err) = crate::secrets::write_private(&path, &secret) {
         tracing::error!(%err, path = %path.display(), "secret sesi gagal disimpan; login tidak akan bertahan");
     }
     secret

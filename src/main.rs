@@ -1,4 +1,5 @@
 use ambis_router::local_guard::bind_host;
+use ambis_router::database::Database;
 use ambis_router::{app, data_dir, router, setup, Components, WritableConfigStore};
 use std::fs::{File, TryLockError};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -55,8 +56,8 @@ async fn main() -> ExitCode {
 }
 
 fn reset_password() -> Result<(), String> {
-    let config = Components::from_env().config;
-    let password = setup::reset_password(&*config).map_err(|e| config_error(&e))?;
+    let components = open_data(&data_dir())?;
+    let password = setup::reset_password(&*components.config).map_err(|e| config_error(&e))?;
     println!("Password dashboard baru: {password}");
     Ok(())
 }
@@ -84,7 +85,7 @@ async fn serve(browser: bool) -> Result<(), String> {
         }
     };
 
-    let components = Components::from_env();
+    let components = open_data(&dir)?;
     announce_first_run(&*components.config)?;
 
     // Alamat yang bisa dibuka dari komputer ini sendiri.
@@ -101,7 +102,7 @@ async fn serve(browser: bool) -> Result<(), String> {
         tokio::spawn(open_when_ready(SocketAddr::new(reachable, port), url));
     }
 
-    app::application(router(components))
+    app::application(router(components), &Database::file(&dir))
         .serve((host, port))
         .await
         .map_err(|e| port_error(port, &e))
@@ -134,10 +135,14 @@ fn announce_first_run(config: &dyn WritableConfigStore) -> Result<(), String> {
     Ok(())
 }
 
+fn open_data(dir: &Path) -> Result<Components, String> {
+    Components::open(dir).map_err(|e| config_error(&e))
+}
+
 fn config_error(error: &dyn std::fmt::Display) -> String {
     format!(
-        "Config di {} tidak bisa dibaca atau disimpan: {error}\nFile tidak diubah. Perbaiki isinya atau pulihkan dari cadangan.",
-        data_dir().join("ambis-config.json").display()
+        "Data di {} tidak bisa dibaca atau disimpan: {error}\nFile lama tidak diubah. Perbaiki isinya, atau pulihkan salinan dari folder ambis-router-backups.",
+        data_dir().display()
     )
 }
 

@@ -12,6 +12,8 @@ const AMBIS_CONFIG_FILE: &str = "ambis-config.json";
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub data_dir: PathBuf,
+    /// Database milik AmbisRouter sendiri, bukan salinan tata letak 9router.
+    own: bool,
 }
 
 impl Paths {
@@ -23,39 +25,57 @@ impl Paths {
                 && ensure_dir(configured).is_ok() {
                     return Self {
                         data_dir: configured.to_path_buf(),
+                        own: false,
                     };
                 }
         }
 
         for candidate in [platform_default(AMBIS_APP_NAME), platform_default(REFERENCE_APP_NAME)] {
             if candidate.join(AMBIS_CONFIG_FILE).exists() || candidate.join("db").exists() {
-                return Self { data_dir: candidate };
+                return Self::at(candidate);
             }
         }
 
-        Self {
-            data_dir: platform_default(REFERENCE_APP_NAME),
-        }
+        Self::at(platform_default(REFERENCE_APP_NAME))
     }
 
     /// Direktori data untuk root proyek (dipakai test dan mode portable).
     pub fn at(data_dir: impl Into<PathBuf>) -> Self {
         Self {
             data_dir: data_dir.into(),
+            own: false,
         }
     }
 
+    /// Tata letak AmbisRouter: `<dir>/ambis-router.sqlite`. Namanya sengaja berbeda dari milik
+    /// 9router, karena folder datanya bisa sama dan kedua program tidak boleh menulis file yang
+    /// sama. File JSON lama 9router di folder itu juga tidak ikut diimpor.
+    pub fn own(data_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            data_dir: data_dir.into(),
+            own: true,
+        }
+    }
+
+    pub fn imports_legacy(&self) -> bool {
+        !self.own
+    }
+
     pub fn db_dir(&self) -> PathBuf {
+        if self.own {
+            return self.data_dir.clone();
+        }
         self.data_dir.join("db")
     }
 
     /// Nama file sama dengan referensi supaya bisa menunjuk database yang sudah ada.
     pub fn data_file(&self) -> PathBuf {
-        self.db_dir().join("data.sqlite")
+        self.db_dir().join(if self.own { "ambis-router.sqlite" } else { "data.sqlite" })
     }
 
     pub fn backups_dir(&self) -> PathBuf {
-        self.db_dir().join("backups")
+        // Folder backup dipangkas otomatis, jadi namanya harus khas milik AmbisRouter.
+        self.db_dir().join(if self.own { "ambis-router-backups" } else { "backups" })
     }
 
     /// File JSON gaya lama yang diimpor sekali saat database masih kosong.
@@ -143,6 +163,16 @@ mod tests {
         assert_eq!(paths.backups_dir(), PathBuf::from("D:/data/db/backups"));
         assert_eq!(paths.migrated_marker(), PathBuf::from("D:/data/db/.migrated-from-json"));
         assert_eq!(paths.legacy_main(), PathBuf::from("D:/data/db.json"));
+    }
+
+    #[test]
+    fn own_layout_never_touches_reference_files() {
+        let own = Paths::own("D:/data");
+        let reference = Paths::at("D:/data");
+        assert_eq!(own.data_file(), PathBuf::from("D:/data/ambis-router.sqlite"));
+        assert_ne!(own.data_file(), reference.data_file());
+        assert_ne!(own.backups_dir(), reference.backups_dir());
+        assert!(!own.imports_legacy());
     }
 
     #[test]

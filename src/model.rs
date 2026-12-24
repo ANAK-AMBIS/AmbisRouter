@@ -42,7 +42,7 @@ fn strip_marker(s: &str) -> String {
 
 fn route_from_model(snap: &Snapshot, model: String, combo_name: Option<String>) -> Result<Route, BridgeError> {
     let (provider, model) = match model.split_once('/') {
-        Some((p, m)) => (p.to_owned(), m.to_owned()),
+        Some((p, m)) => (provider_id(snap, p), m.to_owned()),
         None => (infer_provider(snap, &model).to_owned(), model),
     };
     if provider.is_empty() || model.is_empty() {
@@ -53,6 +53,15 @@ fn route_from_model(snap: &Snapshot, model: String, combo_name: Option<String>) 
         model,
         combo_name,
     })
+}
+
+/// Node dari 9router dipanggil dengan prefix-nya, sedangkan akunnya terdaftar dengan id node.
+fn provider_id(snap: &Snapshot, name: &str) -> String {
+    if snap.connections.iter().any(|c| c.provider == name) {
+        return name.to_owned();
+    }
+    let node = snap.nodes.iter().find(|n| n.prefix.as_deref() == Some(name) && !n.id.is_empty());
+    node.map_or(name, |n| &n.id).to_owned()
 }
 
 /// Nama model tanpa provider, seperti bawaan Claude Code dan Codex: tebak dari awalannya, dan

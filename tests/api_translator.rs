@@ -30,28 +30,11 @@ impl WritableConfigStore for MemStore {
         *self.0.lock().unwrap() = snap.clone();
         Ok(())
     }
-
-    fn import_from(&self, other: &dyn ConfigStore) -> Result<Snapshot, BridgeError> {
-        let snap = other.load()?;
-        self.save(&snap)?;
-        Ok(snap)
-    }
 }
 
-fn temp_usage_path(tag: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "ambis-translator-{tag}-{}-{}.jsonl",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
-}
-
-async fn spawn(snapshot: Snapshot, tag: &str) -> (String, Arc<MemStore>) {
+async fn spawn(snapshot: Snapshot, _tag: &str) -> (String, Arc<MemStore>) {
     let store = Arc::new(MemStore(Mutex::new(snapshot)));
-    let components = Components::with_config(store.clone(), temp_usage_path(tag));
+    let components = Components::with_config(store.clone());
     let app = Router::new()
         .nest("/api", translator_api::router())
         .with_state(Arc::new(components));
