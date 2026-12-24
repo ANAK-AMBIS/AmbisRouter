@@ -1,0 +1,110 @@
+# Rilis dibuat sebagai draf saat tag vX.Y.Z didorong. Cara pakai: docs/rilis.md.
+name: Rilis
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - { target: windows-x86_64, os: windows-2022 }
+          # Ubuntu lama, supaya exe-nya juga jalan di distro yang glibc-nya lama.
+          - { target: linux-x86_64, os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, features: "--features vendored-tls" }
+          - { target: macos-aarch64, os: macos-15, triple: aarch64-apple-darwin }
+          - { target: macos-x86_64, os: macos-15, triple: x86_64-apple-darwin }
+    env:
+      # Ikut tertanam di exe; kosong berarti login Gemini CLI butuh diisi sendiri oleh pengguna.
+      GEMINI_OAUTH_CLIENT_ID: ${{ secrets.GEMINI_OAUTH_CLIENT_ID }}
+      GEMINI_OAUTH_CLIENT_SECRET: ${{ secrets.GEMINI_OAUTH_CLIENT_SECRET }}
+    steps:
+      # Dikunci ke commit, karena hasilnya dipasang di komputer pengguna.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Cocokkan tag dengan Cargo.toml
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml versi $version, tag $GITHUB_REF_NAME"; exit 1; }
+          [ -s release/update-key.pub ] || { echo "release/update-key.pub masih kosong; lihat docs/rilis.md"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package.ps1
+
+      - name: Linux dan macOS
+        if: runner.os != 'Windows'
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          AMBIS_RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.triple }}
+          (cd web && npm ci && npm run build)
+          cargo build --profile dist --locked --target ${{ matrix.triple }} ${{ matrix.features }}
+          mkdir -p rilis AmbisRouter
+          cp target/${{ matrix.triple }}/dist/ambis-router rilis/ambis-router-${{ matrix.target }}
+          cp target/${{ matrix.triple }}/dist/ambis-router AmbisRouter/
+          tar -czf "rilis/AmbisRouter-$VERSION-${{ matrix.target }}.tar.gz" AmbisRouter
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.target }}
+          path: rilis/*
+          if-no-files-found: error
+
+  draft:
+    name: Tanda tangan dan draf rilis
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: rilis
+    permissions:
+      contents: write
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: rilis
+          merge-multiple: true
+
+      - name: Siapkan
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md | sed '/./,$!d' > catatan.md
+          [ -s catatan.md ] || { echo "CHANGELOG.md belum punya bagian '## $version'"; exit 1; }
+          rustup toolchain install stable --profile minimal
+          cargo build --release --locked -p ambis-release
+
+      # Kunci hanya terlihat oleh langkah ini.
+      - name: Tanda tangani
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: target/release/ambis-release manifest "$VERSION" rilis release/update-key.pub catatan.md
+
+      - name: Draf rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd rilis && sha256sum -- * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" rilis/* --draft --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "AmbisRouter $VERSION" --notes-file catatan.md

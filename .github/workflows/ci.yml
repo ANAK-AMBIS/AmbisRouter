@@ -51,3 +51,8 @@ jobs:
 
       - name: Tes
         run: cargo test --workspace --locked
+
+      # Exe yang dibagikan memakai fitur ini; tes di atas tidak.
+      - name: Aplikasi desktop Windows
+        if: runner.os == 'Windows'
+        run: cargo check --features desktop --locked

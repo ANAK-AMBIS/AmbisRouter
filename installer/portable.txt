@@ -1,0 +1,6 @@
+AmbisRouter versi portable.
+
+Klik dua kali ambis-router.exe. Datanya tersimpan di folder "data" di sebelahnya, jadi
+seluruh folder ini bisa dipindahkan. Jangan bagikan folder "data": isinya akun dan API key Anda.
+
+Jangan hapus file ini. Tanpanya, data disimpan di %APPDATA%\AmbisRouter.
