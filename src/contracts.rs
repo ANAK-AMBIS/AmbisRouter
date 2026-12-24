@@ -11,7 +11,6 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
 use std::path::PathBuf;
-use std::time::Duration;
 
 pub trait ConfigStore: Send + Sync {
     fn load(&self) -> Result<Snapshot, BridgeError>;
@@ -23,15 +22,6 @@ pub trait WritableConfigStore: ConfigStore {
 
 pub trait ModelResolver: Send + Sync {
     fn resolve(&self, snap: &Snapshot, requested: &str) -> Result<Vec<Route>, BridgeError>;
-}
-
-pub trait AccountPicker: Send + Sync {
-    fn pick(&self, snap: &Snapshot, provider: &str) -> Option<Connection>;
-    fn mark_unavailable(&self, id: &str, duration: Duration);
-}
-
-pub trait ComboStrategy: Send + Sync {
-    fn order(&self, routes: Vec<Route>, snap: &Snapshot) -> Vec<Route>;
 }
 
 #[derive(Debug, thiserror::Error)]

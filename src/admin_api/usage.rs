@@ -27,6 +27,7 @@ pub async fn list(State(state): State<Arc<Components>>) -> ApiResult {
                 "completion_tokens": row["completionTokens"],
                 "cached_tokens": row["cachedTokens"],
                 "saved_tokens": row["savedTokens"],
+                "cost": row["cost"],
             })
         })
         .collect();

@@ -9,6 +9,7 @@ pub mod contracts;
 pub mod dashboard;
 pub mod dashboard_auth;
 pub mod database;
+mod ensemble;
 mod legacy;
 pub mod local_guard;
 pub mod media;
@@ -17,9 +18,11 @@ pub mod media_video;
 pub mod model;
 pub mod oauth;
 pub mod outbound;
+pub mod quota;
 pub mod secrets;
 pub mod setup;
 pub mod store;
+pub mod token_saver;
 pub mod usage;
 
 pub use contracts::*;
@@ -38,8 +41,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use account::CooldownAccountPicker;
-use combo::FallbackComboStrategy;
+use account::Accounts;
+use combo::Combos;
 use config::ConfigLoader;
 use database::Database;
 use model::ComboModelResolver;
@@ -58,8 +61,9 @@ pub struct Components {
     pub loader: Arc<ConfigLoader>,
     pub config: Arc<dyn WritableConfigStore>,
     pub resolver: Arc<dyn ModelResolver>,
-    pub picker: Arc<dyn AccountPicker>,
-    pub combo: Arc<dyn ComboStrategy>,
+    pub picker: Accounts,
+    pub combo: Combos,
+    pub tokens: oauth::refresh::Tokens,
     pub db: Arc<Database>,
 }
 
@@ -90,15 +94,16 @@ impl Components {
             loader: Arc::new(ConfigLoader::new(store, Duration::from_secs(5))),
             config,
             resolver: Arc::new(ComboModelResolver::new()),
-            picker: Arc::new(CooldownAccountPicker::new()),
-            combo: Arc::new(FallbackComboStrategy::new()),
+            picker: Accounts::default(),
+            combo: Combos::default(),
+            tokens: oauth::refresh::Tokens::default(),
             db,
         }
     }
 }
 
-pub fn router(components: Components) -> Router {
-    let state = Arc::new(components);
+pub fn router(components: impl Into<Arc<Components>>) -> Router {
+    let state = components.into();
 
     // Default axum 2 MB terlalu kecil: chat dengan konteks panjang, gambar/
     // attachment base64, dan batch embedding gampang lewat batas itu (413).

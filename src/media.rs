@@ -14,8 +14,9 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use crate::oauth::refresh::{fresh, Need};
 use crate::{
     credentials, outbound, target_format, upstream_base, Components, Connection, Format,
 };
@@ -109,7 +110,7 @@ async fn proxy_media(
 
     let snap = state.loader.snapshot();
     let routes = match state.resolver.resolve(&snap, &requested) {
-        Ok(routes) => state.combo.order(routes, &snap),
+        Ok(routes) => state.combo.order(routes, &snap.settings, &serde_json::Value::Null),
         Err(e) => return error_response(StatusCode::BAD_REQUEST, &e.to_string()),
     };
 
@@ -118,7 +119,7 @@ async fn proxy_media(
     let mut tried = false;
 
     for route in &routes {
-        let Some(conn) = state.picker.pick(&snap, &route.provider) else {
+        let Some(conn) = state.picker.pick(&snap, &route.provider, &route.model) else {
             if tried {
                 last_error = format!("no active credentials for {}", route.provider);
                 last_status = StatusCode::SERVICE_UNAVAILABLE;
@@ -128,6 +129,7 @@ async fn proxy_media(
             }
             continue;
         };
+        let conn = fresh(&state, &snap, conn, Need::IfExpiring).await;
         tried = true;
 
         let mut request_pairs = pairs.clone();
@@ -186,9 +188,7 @@ async fn proxy_media(
                 // ponytail: detail reqwest sengaja dibuang supaya token/URL tidak bocor.
                 last_error = "upstream request failed".into();
                 last_status = StatusCode::BAD_GATEWAY;
-                state
-                    .picker
-                    .mark_unavailable(&conn.id, Duration::from_secs(30));
+                state.picker.failed(&conn, &route.model, 502, "", None);
             }
         }
     }
@@ -203,7 +203,7 @@ async fn audio_voices(State(state): State<Arc<Components>>, uri: Uri) -> Respons
     let provider = find_value(&pairs, "provider").map(str::to_owned);
 
     let conn = match &provider {
-        Some(p) => state.picker.pick(&snap, p),
+        Some(p) => state.picker.pick(&snap, p, ""),
         None => snap.connections.iter().find(|c| c.is_active).cloned(),
     };
     let Some(conn) = conn else {
@@ -213,6 +213,7 @@ async fn audio_voices(State(state): State<Arc<Components>>, uri: Uri) -> Respons
             &format!("No credentials for provider: {name}"),
         );
     };
+    let conn = fresh(&state, &snap, conn, Need::IfExpiring).await;
 
     let forwarded: Vec<(String, String)> =
         pairs.into_iter().filter(|(k, _)| k != "provider").collect();

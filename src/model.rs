@@ -11,29 +11,43 @@ impl ComboModelResolver {
 
 impl ModelResolver for ComboModelResolver {
     fn resolve(&self, snap: &Snapshot, requested: &str) -> Result<Vec<Route>, BridgeError> {
-        let mut name = strip_marker(requested);
-
-        // Maksimal dua lompatan alias; siklus a→b→a berhenti di sini.
-        // ponytail: hard cap 2, bukan visited-set; ganti ke visited-set kalau chain >2 diperlukan.
-        for _ in 0..2 {
-            match snap.aliases.get(&name) {
-                Some(target) => name = strip_marker(target),
-                None => break,
-            }
-        }
-
-        if let Some(combo) = snap.combos.iter().find(|c| c.name == name) {
-            // ponytail: anggota combo tidak di-resolve lewat alias secara rekursif;
-            // tiap anggota langsung diparse sebagai provider/model.
-            return combo
-                .models
-                .iter()
-                .map(|m| route_from_model(snap, strip_marker(m), Some(combo.name.clone())))
-                .collect();
-        }
-
-        Ok(vec![route_from_model(snap, name, None)?])
+        expand(snap, requested, None, &mut Vec::new())
     }
+}
+
+/// Alias dan combo boleh menunjuk alias atau combo lain. Nama yang sudah dilewati tidak dibuka
+/// lagi, jadi lingkaran berhenti. Semua route memakai nama combo terluar, karena strategi combo
+/// itulah yang berlaku.
+fn expand(
+    snap: &Snapshot,
+    requested: &str,
+    combo: Option<&str>,
+    visited: &mut Vec<String>,
+) -> Result<Vec<Route>, BridgeError> {
+    let name = strip_marker(requested);
+    if !visited.contains(&name) {
+        if let Some(target) = snap.aliases.get(&name) {
+            visited.push(name);
+            let routes = expand(snap, target, combo, visited);
+            visited.pop();
+            return routes;
+        }
+        if let Some(found) = snap.combos.iter().find(|c| c.name == name) {
+            let outer = combo.unwrap_or(&found.name);
+            visited.push(name);
+            let mut routes = Vec::new();
+            for member in &found.models {
+                // Anggota yang menunjuk balik ke combo di atasnya tidak menambah apa pun.
+                if visited.contains(&strip_marker(member)) {
+                    continue;
+                }
+                routes.extend(expand(snap, member, Some(outer), visited)?);
+            }
+            visited.pop();
+            return Ok(routes);
+        }
+    }
+    Ok(vec![route_from_model(snap, name, combo.map(str::to_owned))?])
 }
 
 fn strip_marker(s: &str) -> String {

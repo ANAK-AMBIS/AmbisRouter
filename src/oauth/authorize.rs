@@ -11,9 +11,8 @@ use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const TTL: Duration = Duration::from_secs(10 * 60);
 const DEFAULT_REDIRECT: &str = "http://localhost:8080/callback";
@@ -32,7 +31,6 @@ struct Pending {
 }
 
 static PENDING: OnceLock<Mutex<HashMap<String, Pending>>> = OnceLock::new();
-static NONCE: AtomicU64 = AtomicU64::new(0);
 
 fn pending_map() -> &'static Mutex<HashMap<String, Pending>> {
     PENDING.get_or_init(|| Mutex::new(HashMap::new()))
@@ -84,16 +82,11 @@ fn challenge(verifier: &str) -> String {
     b64url(Sha256::digest(verifier.as_bytes()))
 }
 
-/// Ponytail: tanpa crate rand; entropy dari clock + pid + counter, cukup untuk
-/// state sekali pakai. Tambah `rand`/`getrandom` bila butuh CSPRNG formal.
-fn token() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let seq = NONCE.fetch_add(1, Ordering::Relaxed) as u128;
-    let pid = std::process::id() as u128;
-    b64url(Sha256::digest((nanos ^ (pid << 64) ^ (seq << 32)).to_le_bytes()))
+/// State dan verifier sekali pakai; tidak boleh bisa ditebak.
+pub(crate) fn token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes).expect("RNG sistem operasi tersedia");
+    b64url(bytes)
 }
 
 fn start(

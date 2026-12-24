@@ -344,7 +344,7 @@ async fn grok_poll(State(state): State<Arc<Components>>, req: Request) -> Result
     })))
 }
 
-fn valid_region(region: &str) -> bool {
+pub(crate) fn valid_region(region: &str) -> bool {
     let bytes = region.as_bytes();
     let mut i = 0;
     while bytes.get(i).is_some_and(u8::is_ascii_lowercase) {

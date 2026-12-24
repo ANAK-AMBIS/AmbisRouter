@@ -2,7 +2,8 @@
 
 use crate::contracts::{BridgeError, UsageEvent};
 use crate::database::{rows, Database};
-use crate::Components;
+use crate::{token_saver, Components};
+use ambis_engine::pricing::{self, Rates};
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, params_from_iter, Connection as Sqlite, Transaction};
@@ -16,6 +17,9 @@ pub struct Recorder {
     db: Arc<Database>,
     event: UsageEvent,
     started: Instant,
+    rates: Option<Rates>,
+    /// Taksiran token prompt sebelum dan sesudah dipadatkan.
+    saving: Option<(u64, u64)>,
 }
 
 impl Recorder {
@@ -37,8 +41,15 @@ impl Recorder {
             completion_tokens: 0,
             cached_tokens: 0,
             saved_tokens: 0,
+            cost: 0.0,
         };
-        Self { db: state.db.clone(), event, started }
+        let rates = pricing::rates(&state.loader.snapshot().pricing, provider, model);
+        Self { db: state.db.clone(), event, started, rates, saving: None }
+    }
+
+    pub fn saving(mut self, estimate: Option<(u64, u64)>) -> Self {
+        self.saving = estimate;
+        self
     }
 
     /// `usage` dalam bentuk kanonik engine; `None` berarti tidak ada token yang terpakai.
@@ -49,6 +60,12 @@ impl Recorder {
         self.event.prompt_tokens = count("prompt_tokens");
         self.event.completion_tokens = count("completion_tokens");
         self.event.cached_tokens = count("cached_tokens");
+        if let Some(usage) = usage {
+            self.event.cost = self.rates.map_or(0.0, |rates| rates.cost(usage));
+            if let Some((before, after)) = self.saving {
+                self.event.saved_tokens = token_saver::saved_tokens(before, after, self.event.prompt_tokens);
+            }
+        }
         if let Err(e) = self.db.record(&self.event) {
             tracing::warn!(error = %e, "catatan pemakaian gagal ditulis");
         }
@@ -71,6 +88,7 @@ pub(crate) fn event_row(event: &UsageEvent) -> Value {
         "promptTokens": event.prompt_tokens,
         "completionTokens": event.completion_tokens,
         "status": event.status,
+        "cost": event.cost,
         "tokens": {
             "prompt_tokens": event.prompt_tokens,
             "completion_tokens": event.completion_tokens,
@@ -233,7 +251,8 @@ impl Database {
             let sql = format!(
                 "SELECT COUNT(*), TOTAL(promptTokens), TOTAL(completionTokens), TOTAL({CACHED}),
                    TOTAL(cost), TOTAL(CAST(status AS INTEGER) >= 400), AVG({LATENCY}),
-                   TOTAL(timestamp >= ?2)
+                   TOTAL(timestamp >= ?2),
+                   TOTAL(json_extract(meta, '$.savedTokens'))
                  FROM usageHistory WHERE timestamp >= ?1"
             );
             let mut out = db.query_row(&sql, [since, &last10], |r| {
@@ -247,6 +266,7 @@ impl Database {
                     "totalErrors": whole(5)?,
                     "averageLatencyMs": r.get::<_, Option<f64>>(6)?.unwrap_or(0.0).round() as i64,
                     "last10Minutes": whole(7)?,
+                    "totalSavedTokens": whole(8)?,
                 }))
             })?;
             for (name, column) in [

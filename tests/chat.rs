@@ -255,7 +255,7 @@ impl Gateway {
 
 #[tokio::test]
 async fn a_limited_account_hands_over_to_the_next_and_rests() {
-    let gw = gateway(&[("a", "openai", "bad-1", 9), ("b", "openai", "ok-2", 1)], |_| {}).await;
+    let gw = gateway(&[("a", "openai", "bad-1", 1), ("b", "openai", "ok-2", 2)], |_| {}).await;
     let res = gw.ask("chat/completions", "openai/m").await;
     assert_eq!(res.status(), StatusCode::OK);
     assert!(res.text().await.unwrap().contains("halo"));
@@ -288,9 +288,11 @@ async fn when_every_account_fails_the_client_sees_the_provider_error() {
     assert_eq!(body["error"], json!({ "type": "rate_limit_error", "message": "kuota habis" }));
     assert_eq!(gw.calls(), ["bad-1", "bad-2"]);
     assert_eq!(gw.db.recent_usage(1).unwrap()[0]["status"], 429);
-    // Semua akun sedang istirahat: tetap dicoba, bukan ditolak tanpa bertanya.
-    gw.ask("messages", "openai/m").await;
-    assert_eq!(gw.calls().len(), 2);
+    // Semua akun sedang istirahat: satu yang paling cepat pulih tetap dicoba.
+    let res = gw.ask("messages", "openai/m").await;
+    assert_eq!(gw.calls().len(), 1);
+    let wait: u64 = res.headers()["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!((1..=60).contains(&wait), "{wait}");
 }
 
 #[tokio::test]
@@ -305,6 +307,24 @@ async fn combo_moves_to_the_next_model() {
     })
     .await;
     assert_eq!(gw.ask("chat/completions", "hemat").await.status(), StatusCode::OK);
+    assert_eq!(gw.calls(), ["bad-1", "ok"]);
+}
+
+#[tokio::test]
+async fn a_combo_may_contain_aliases_and_other_combos() {
+    let combo = |name: &str, models: &[&str]| Combo {
+        id: name.into(),
+        name: name.into(),
+        kind: None,
+        models: models.iter().map(|m| m.to_string()).collect(),
+    };
+    let gw = gateway(&[("a", "openai", "bad-1", 0), ("b", "deepseek", "ok", 0)], |snap| {
+        snap.aliases.insert("murah".into(), "openai/m".into());
+        snap.combos.push(combo("luar", &["murah", "dalam"]));
+        snap.combos.push(combo("dalam", &["luar", "deepseek/m"]));
+    })
+    .await;
+    assert_eq!(gw.ask("chat/completions", "luar").await.status(), StatusCode::OK);
     assert_eq!(gw.calls(), ["bad-1", "ok"]);
 }
 

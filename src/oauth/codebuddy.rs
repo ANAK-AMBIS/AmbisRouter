@@ -64,6 +64,11 @@ fn profile(provider: &str) -> Option<&'static Profile> {
     })
 }
 
+/// Domain dan User-Agent resmi untuk varian ini.
+pub(crate) fn address(provider: &str) -> Option<(&'static str, &'static str)> {
+    profile(provider).map(|p| (p.domain, p.user_agent))
+}
+
 fn state_url(p: &Profile) -> String {
     format!("https://{}/v2/plugin/auth/state?platform={}", p.domain, p.platform)
 }

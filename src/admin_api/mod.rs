@@ -67,6 +67,7 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/usage/providers", get(usage_extra::providers))
         .route("/usage/request-details", get(usage_extra::request_details))
         .route("/usage/stream", get(usage_stream::stream))
+        .route("/usage/{id}", get(crate::quota::show))
         .route("/providers", get(providers::list).post(providers::create))
         .route("/providers/client", get(providers::client))
         .route(

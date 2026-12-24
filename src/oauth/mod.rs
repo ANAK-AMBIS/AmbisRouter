@@ -6,8 +6,10 @@ pub mod codex;
 pub mod common;
 pub mod device;
 pub mod imports;
+pub mod login;
 pub mod mimo_ecdh;
 pub mod native_extra;
+pub mod refresh;
 pub mod social_lease;
 pub mod web;
 
@@ -26,6 +28,7 @@ pub fn router() -> Router<Arc<Components>> {
         .merge(codex::router())
         .merge(device::router())
         .merge(imports::router())
+        .merge(login::router())
         .merge(mimo_ecdh::router())
         .merge(native_extra::router())
         .merge(social_lease::router())

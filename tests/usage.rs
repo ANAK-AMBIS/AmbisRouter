@@ -15,6 +15,7 @@ fn event(n: u64) -> UsageEvent {
         completion_tokens: 20 + n,
         cached_tokens: 5 + n,
         saved_tokens: 0,
+        cost: 0.5,
     }
 }
 

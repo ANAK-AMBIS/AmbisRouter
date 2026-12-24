@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ambis_engine::chat_core::{
     error_body, handle_chat_core, ChatConnection, ChatError, ChatReply, ChatRequest,
@@ -25,9 +25,11 @@ use axum::{
 };
 use serde_json::{json, Value};
 
-use crate::{outbound, usage, Components, Connection, Route, Snapshot};
+use crate::combo::{self, Strategy};
+use crate::oauth::refresh::{self, Need};
+use crate::token_saver::{self, TokenSaverConfig};
+use crate::{ensemble, outbound, usage, Components, Connection, Route, Snapshot};
 
-const COOLDOWN: Duration = Duration::from_secs(30);
 /// Klien memutus koneksi sebelum jawaban selesai (konvensi nginx).
 const CLIENT_CLOSED: u16 = 499;
 
@@ -53,7 +55,6 @@ async fn responses(State(state): State<Arc<Components>>, headers: HeaderMap, bod
 }
 
 async fn handle(state: Arc<Components>, headers: &HeaderMap, raw: &[u8], client: Format) -> Response {
-    let started = Instant::now();
     let bad = |message: &str| error_response(client, &ChatError::new(400, message));
     let body = match serde_json::from_slice::<Value>(raw) {
         Ok(body) if body.is_object() => body,
@@ -63,89 +64,164 @@ async fn handle(state: Arc<Components>, headers: &HeaderMap, raw: &[u8], client:
     let Some(requested) = body["model"].as_str().filter(|m| !m.is_empty()) else {
         return bad("missing model");
     };
+    let requested = requested.to_string();
     let snap = state.loader.snapshot();
-    let routes = match state.resolver.resolve(&snap, requested) {
-        Ok(routes) => state.combo.order(routes, &snap),
-        Err(e) => return bad(&e.to_string()),
-    };
     let headers: BTreeMap<String, String> = headers
         .iter()
         .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
         .collect();
-
-    let mut waiting = candidates(&state, &snap, &routes);
-    let mut failure = {
-        let names: Vec<&str> = routes.iter().map(|r| r.provider.as_str()).collect();
-        ChatError::new(503, format!("no active credentials for {}", names.join(", ")))
+    let saver = TokenSaverConfig::from_settings(&snap.settings.extra);
+    let (body, saving) = if saver.is_active() && !token_saver::bypassed(&headers) {
+        let saved = token_saver::apply(&body, client, &saver).await;
+        (saved.body, Some((saved.estimate_before, saved.estimate_after)))
+    } else {
+        (body, None)
     };
-    let mut last = None;
-    while !waiting.is_empty() {
-        let Candidate { route, conn } = waiting.remove(0);
-        let connection = chat_connection(&snap, &conn);
-        let proxy = outbound::route_for(&snap, &conn);
-        let result = handle_chat_core(ChatRequest {
-            body: &body,
-            client_format: client,
-            provider: &conn.provider,
-            model: &route.model,
-            connection: &connection,
-            headers: &headers,
-            proxy: &proxy,
-            retry: waiting.is_empty(),
-        })
-        .await;
-        let recorder = usage::Recorder::new(&state, &route.model, &route.provider, Some(&conn.id), started);
-        match result {
-            Ok(ChatReply::Json { body, usage }) => {
-                recorder.record(200, usage.as_ref());
-                return Json(body).into_response();
-            }
-            Ok(ChatReply::Stream(stream)) => {
-                let stream = stream.on_end(move |end| {
-                    let status = match end.error {
-                        Some((status, _)) => status,
-                        None if end.completed => 200,
-                        None => CLIENT_CLOSED,
-                    };
-                    recorder.record(status, end.usage.as_ref());
-                });
-                let stream = futures_util::StreamExt::map(stream, Ok::<_, std::convert::Infallible>);
-                return (
-                    [
-                        (CONTENT_TYPE, "text/event-stream; charset=utf-8"),
-                        (CACHE_CONTROL, "no-cache"),
-                    ],
-                    // Tanpa ini nginx menahan stream sampai selesai.
-                    [("x-accel-buffering", "no")],
-                    Body::from_stream(stream),
-                )
-                    .into_response();
-            }
-            Err(error) => {
-                tracing::warn!(provider = %conn.provider, status = error.status, "percobaan chat gagal");
-                if is_account_problem(error.status) {
-                    if waiting.iter().any(|c| c.conn.provider == conn.provider) {
-                        state.picker.mark_unavailable(&conn.id, COOLDOWN);
-                    }
-                } else {
-                    // Akun lain akan menolak request yang sama; hanya model lain yang mungkin bisa.
-                    waiting.retain(|c| {
-                        (&c.route.provider, &c.route.model) != (&route.provider, &route.model)
-                    });
-                }
-                last = Some(recorder);
-                failure = error;
-            }
+    let routes = match state.resolver.resolve(&snap, &requested) {
+        Ok(routes) => state.combo.order(routes, &snap.settings, &body),
+        Err(e) => return bad(&e.to_string()),
+    };
+    let call = Call { state, snap, client, headers, saving };
+    let combo = routes.first().and_then(|r| r.combo_name.clone()).filter(|_| routes.len() > 1);
+    let strategy = combo.as_deref().map(|name| combo::strategy(&call.snap.settings, name));
+    let result = match (strategy, combo.as_deref()) {
+        (Some(Strategy::Fusion), Some(name)) => ensemble::fusion(&call, name, &body, &routes).await,
+        (Some(Strategy::Smart), Some(name)) => ensemble::smart(&call, name, &body, routes).await,
+        _ => call.answer(&body, &routes).await.map(|(reply, _)| reply),
+    };
+    match result {
+        Ok(ChatReply::Json { body, .. }) => Json(body).into_response(),
+        Ok(ChatReply::Stream(stream)) => {
+            let stream = futures_util::StreamExt::map(stream, Ok::<_, std::convert::Infallible>);
+            (
+                [
+                    (CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+                    (CACHE_CONTROL, "no-cache"),
+                ],
+                // Tanpa ini nginx menahan stream sampai selesai.
+                [("x-accel-buffering", "no")],
+                Body::from_stream(stream),
+            )
+                .into_response()
         }
+        Err(error) => error_response(client, &error),
     }
-    last.unwrap_or_else(|| usage::Recorder::new(&state, requested, "", None, started))
-        .record(failure.status, None);
-    error_response(client, &failure)
 }
 
-/// Kegagalan yang bisa hilang dengan akun lain: login, kuota, atau gangguan sementara.
-fn is_account_problem(status: u16) -> bool {
-    matches!(status, 401..=404 | 408 | 429) || (status >= 500 && status != 501)
+/// Satu request klien; combo bisa memakainya untuk beberapa panggilan ke provider.
+#[derive(Clone)]
+pub(crate) struct Call {
+    pub state: Arc<Components>,
+    pub snap: Arc<Snapshot>,
+    pub client: Format,
+    pub headers: BTreeMap<String, String>,
+    /// Taksiran token prompt sebelum dan sesudah dipadatkan.
+    pub saving: Option<(u64, u64)>,
+}
+
+impl Call {
+    /// Coba akun dan model satu per satu sampai ada yang menjawab, dan catat pemakaiannya.
+    pub async fn answer(&self, body: &Value, routes: &[Route]) -> Result<(ChatReply, Route), ChatError> {
+        let started = Instant::now();
+        let state = &self.state;
+        let mut waiting = candidates(state, &self.snap, routes);
+        let mut failure = {
+            let names: Vec<&str> = routes.iter().map(|r| r.provider.as_str()).collect();
+            ChatError::new(503, format!("no active credentials for {}", names.join(", ")))
+        };
+        let mut last = None;
+        let mut tried: Vec<Candidate> = Vec::new();
+        while !waiting.is_empty() {
+            let Candidate { route, conn } = waiting.remove(0);
+            state.picker.used(&conn);
+            let conn = refresh::fresh(state, &self.snap, conn, Need::IfExpiring).await;
+            let recorder = usage::Recorder::new(state, &route.model, &route.provider, Some(&conn.id), started)
+                .saving(self.saving);
+            let (conn, result) = self.attempt(body, &route, conn, waiting.is_empty()).await;
+            match result {
+                Ok(ChatReply::Json { body, usage }) => {
+                    state.picker.succeeded(&conn, &route.model);
+                    recorder.record(200, usage.as_ref());
+                    return Ok((ChatReply::Json { body, usage }, route));
+                }
+                Ok(ChatReply::Stream(stream)) => {
+                    state.picker.succeeded(&conn, &route.model);
+                    let stream = stream.on_end(move |end| {
+                        let status = match end.error {
+                            Some((status, _)) => status,
+                            None if end.completed => 200,
+                            None => CLIENT_CLOSED,
+                        };
+                        recorder.record(status, end.usage.as_ref());
+                    });
+                    return Ok((ChatReply::Stream(stream), route));
+                }
+                Err(error) => {
+                    tracing::warn!(provider = %conn.provider, status = error.status, "percobaan chat gagal");
+                    let wait = error.retry_after.as_deref();
+                    if !state.picker.failed(&conn, &route.model, error.status, &error.message, wait) {
+                        // Akun lain akan menolak request yang sama; hanya model lain yang mungkin bisa.
+                        waiting.retain(|c| !combo::same(&c.route, &route));
+                    }
+                    last = Some(recorder);
+                    failure = error;
+                    tried.push(Candidate { route, conn });
+                }
+            }
+        }
+        if matches!(failure.status, 429 | 503 | 529) && (tried.len() > 1 || failure.retry_after.is_none()) {
+            // Klien boleh mencoba lagi begitu akun pertama pulih.
+            let soonest = tried.iter().filter_map(|c| state.picker.wait_for(&c.conn, &c.route.model)).min();
+            failure.retry_after = soonest.map(|wait| wait.as_secs().max(1).to_string());
+        }
+        last.unwrap_or_else(|| {
+            let requested = body["model"].as_str().unwrap_or("");
+            usage::Recorder::new(state, requested, "", None, started)
+        })
+        .record(failure.status, None);
+        Err(failure)
+    }
+
+    /// Satu akun. Token yang ditolak diperbarui sekali, lalu request-nya diulang.
+    async fn attempt(
+        &self,
+        body: &Value,
+        route: &Route,
+        conn: Connection,
+        retry: bool,
+    ) -> (Connection, Result<ChatReply, ChatError>) {
+        let result = self.send(body, route, &conn, retry).await;
+        if !matches!(&result, Err(e) if matches!(e.status, 401 | 403)) {
+            return (conn, result);
+        }
+        let rejected = conn.data.clone();
+        let conn = refresh::fresh(&self.state, &self.snap, conn, Need::Rejected).await;
+        if conn.data == rejected {
+            return (conn, result);
+        }
+        let result = self.send(body, route, &conn, retry).await;
+        (conn, result)
+    }
+
+    async fn send(
+        &self,
+        body: &Value,
+        route: &Route,
+        conn: &Connection,
+        retry: bool,
+    ) -> Result<ChatReply, ChatError> {
+        handle_chat_core(ChatRequest {
+            body,
+            client_format: self.client,
+            provider: &conn.provider,
+            model: &route.model,
+            connection: &chat_connection(&self.snap, conn),
+            headers: &self.headers,
+            proxy: &outbound::route_for(&self.snap, conn),
+            retry,
+        })
+        .await
+    }
 }
 
 struct Candidate {
@@ -153,32 +229,28 @@ struct Candidate {
     conn: Connection,
 }
 
-/// Semua akun yang boleh dicoba, berurutan: akun sehat tiap route, lalu yang sedang istirahat.
+/// Semua akun yang boleh dicoba, berurutan: akun sehat tiap route, lalu satu akun per route yang
+/// sedang istirahat dan paling cepat pulih, supaya klien tidak ditolak tanpa bertanya ke provider.
 fn candidates(state: &Components, snap: &Snapshot, routes: &[Route]) -> Vec<Candidate> {
-    let (mut ready, mut resting) = (Vec::new(), Vec::new());
+    let (mut ready, mut last_resort) = (Vec::new(), Vec::new());
     for route in routes {
         let id = provider_id(&route.provider);
-        let mut pool = Snapshot {
-            connections: snap
-                .connections
-                .iter()
-                .filter(|c| c.is_active && (c.provider == route.provider || c.provider == id))
-                .cloned()
-                .map(|c| Connection { provider: id.to_string(), ..c })
-                .collect(),
-            ..Default::default()
-        };
-        if pool.connections.is_empty() && Registry::global().get(id).is_some_and(|p| p.no_auth) {
-            pool.connections.push(anonymous(id));
+        let mut pool: Vec<Connection> = snap
+            .connections
+            .iter()
+            .filter(|c| c.is_active && (c.provider == route.provider || c.provider == id))
+            .cloned()
+            .map(|c| Connection { provider: id.to_string(), ..c })
+            .collect();
+        if pool.is_empty() && Registry::global().get(id).is_some_and(|p| p.no_auth) {
+            pool.push(anonymous(id));
         }
-        while let Some(conn) = state.picker.pick(&pool, id) {
-            pool.connections.retain(|c| c.id != conn.id);
-            ready.push(Candidate { route: route.clone(), conn });
-        }
-        pool.connections.sort_by_key(|c| std::cmp::Reverse(c.priority));
-        resting.extend(pool.connections.into_iter().map(|conn| Candidate { route: route.clone(), conn }));
+        let (healthy, resting) = state.picker.order(&snap.settings, id, &route.model, pool);
+        let with_route = |conn| Candidate { route: route.clone(), conn };
+        last_resort.extend(resting.into_iter().take(1).map(with_route));
+        ready.extend(healthy.into_iter().map(with_route));
     }
-    ready.append(&mut resting);
+    ready.append(&mut last_resort);
     ready
 }
 
@@ -281,7 +353,7 @@ async fn compact(State(state): State<Arc<Components>>, raw: Bytes) -> Response {
     let snap = state.loader.snapshot();
     let attempts = match body["model"].as_str().filter(|m| !m.is_empty()) {
         Some(model) => match state.resolver.resolve(&snap, model) {
-            Ok(routes) => candidates(&state, &snap, &state.combo.order(routes, &snap)),
+            Ok(routes) => candidates(&state, &snap, &state.combo.order(routes, &snap.settings, &body)),
             Err(e) => return fail(400, &e.to_string()),
         },
         // Tanpa model: koneksi aktif pertama.
@@ -298,6 +370,7 @@ async fn compact(State(state): State<Arc<Components>>, raw: Bytes) -> Response {
     };
     let mut last_error = (503, "no active credentials".to_string());
     for Candidate { route, conn } in attempts {
+        let conn = refresh::fresh(&state, &snap, conn, Need::IfExpiring).await;
         let url = format!("{}/responses/compact", crate::upstream_base(&snap, &conn.provider, &conn));
         let mut request = outbound::client().post(url).header(CONTENT_TYPE, "application/json").body(raw.clone());
         let keys = crate::credentials(&conn);
@@ -318,7 +391,7 @@ async fn compact(State(state): State<Arc<Components>>, raw: Bytes) -> Response {
                 return response;
             }
             Err(message) => {
-                state.picker.mark_unavailable(&conn.id, COOLDOWN);
+                state.picker.failed(&conn, &route.model, 502, &message, None);
                 last_error = (502, message);
             }
         }

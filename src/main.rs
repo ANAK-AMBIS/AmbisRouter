@@ -1,5 +1,6 @@
 use ambis_router::local_guard::bind_host;
 use ambis_router::database::Database;
+use ambis_router::oauth::refresh::keep_fresh;
 use ambis_router::{app, data_dir, router, setup, Components, WritableConfigStore};
 use std::fs::{File, TryLockError};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -85,7 +86,7 @@ async fn serve(browser: bool) -> Result<(), String> {
         }
     };
 
-    let components = open_data(&dir)?;
+    let components = std::sync::Arc::new(open_data(&dir)?);
     announce_first_run(&*components.config)?;
 
     // Alamat yang bisa dibuka dari komputer ini sendiri.
@@ -102,6 +103,7 @@ async fn serve(browser: bool) -> Result<(), String> {
         tokio::spawn(open_when_ready(SocketAddr::new(reachable, port), url));
     }
 
+    tokio::spawn(keep_fresh(components.clone()));
     app::application(router(components), &Database::file(&dir))
         .serve((host, port))
         .await

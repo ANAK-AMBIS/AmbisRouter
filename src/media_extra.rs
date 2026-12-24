@@ -6,6 +6,7 @@
 //! `/web/fetch` tidak pernah mengambil URL target secara langsung — URL hanya
 //! diteruskan ke upstream sebagai JSON.
 
+use crate::oauth::refresh::{fresh, Need};
 use crate::{
     credentials, outbound, target_format, upstream_base, Components, Connection, Format, Snapshot,
 };
@@ -24,7 +25,6 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::Duration;
 
 pub fn router() -> Router<Arc<Components>> {
     Router::new()
@@ -92,9 +92,10 @@ async fn proxy(
     let mut last_status = StatusCode::SERVICE_UNAVAILABLE;
 
     for provider in routes {
-        let Some(conn) = state.picker.pick(&snap, &provider) else {
+        let Some(conn) = state.picker.pick(&snap, &provider, "") else {
             continue;
         };
+        let conn = fresh(state, &snap, conn, Need::IfExpiring).await;
         let Some(key) = key_of(&conn) else {
             last_status = StatusCode::SERVICE_UNAVAILABLE;
             continue;
@@ -112,9 +113,7 @@ async fn proxy(
             Ok(res) => return copy_response(res).await,
             Err(_) => {
                 last_status = StatusCode::BAD_GATEWAY;
-                state
-                    .picker
-                    .mark_unavailable(&conn.id, Duration::from_secs(30));
+                state.picker.failed(&conn, "", 502, "", None);
             }
         };
     }
@@ -134,7 +133,7 @@ fn routes_for(
             .map_err(|e| error_response(StatusCode::BAD_REQUEST, &e.to_string()))?;
         Ok(state
             .combo
-            .order(routes, snap)
+            .order(routes, &snap.settings, &Value::Null)
             .into_iter()
             .map(|r| r.provider)
             .collect())
