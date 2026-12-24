@@ -10,6 +10,7 @@
     logout,
   } from '../lib/stores';
   import { comboStrategies, comboStrategy as defaultStrategy } from '../lib/router';
+  import AppCard from '../components/AppCard.svelte';
   import { setTheme, theme, themes } from '../lib/theme';
 
   let requireApiKey = $state(false);
@@ -164,7 +165,7 @@
 <div class="page-head">
   <div>
     <h2 class="page-title">Settings</h2>
-    <p class="page-sub">Konfigurasi gateway, akses admin, dan migrasi.</p>
+    <p class="page-sub">Konfigurasi gateway, akses admin, pembaruan, dan migrasi.</p>
   </div>
 </div>
 
@@ -238,6 +239,8 @@
       </div>
     </form>
   </div>
+
+  <AppCard />
 
   <div class="card">
     <div class="section-head"><h3 class="section-title">Migrasi</h3></div>

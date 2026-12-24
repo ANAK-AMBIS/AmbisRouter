@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { app } from '../lib/app';
   import { ui } from '../lib/stores';
 
   const titles = [
@@ -34,6 +35,8 @@
         <span class="nav-text">{title}</span>
         {#if i === 7}
           <span class="nav-chevron" class:open={$ui.mediaOpen}>›</span>
+        {:else if i === 12 && $app?.update.latest}
+          <span class="badge badge-count nav-new">versi baru</span>
         {/if}
       </button>
       {#if i === 7 && $ui.mediaOpen}

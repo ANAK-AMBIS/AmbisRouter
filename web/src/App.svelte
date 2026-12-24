@@ -15,6 +15,7 @@
   import ProxyPools from './pages/ProxyPools.svelte';
   import Quota from './pages/Quota.svelte';
   import TokenSaver from './pages/TokenSaver.svelte';
+  import { loadApp } from './lib/app';
   import { checkAuth, data, loadAll, login, session, ui } from './lib/stores';
 
   const mediaNames = ['Embedding', 'Image', 'Video', 'TTS', 'STT', 'System One', 'Web Fetch & Search'];
@@ -47,6 +48,11 @@
   let password = $state('');
   let loginError = $state('');
   let busy = $state(false);
+
+  // Dimuat sekali per login, supaya tanda versi baru tampil di menu.
+  $effect(() => {
+    if ($session.checked && !needsLogin) void loadApp();
+  });
 
   const needsLogin = $derived($session.checked && $session.requireLogin && !$session.authenticated);
 
@@ -93,7 +99,8 @@
       <h2 style="margin:0 0 6px">AmbisRouter</h2>
       <p class="hint" style="margin-bottom:20px">Masukkan password dashboard untuk melanjutkan.</p>
       <p class="hint" style="margin-bottom:20px">
-        Password awal tampil di terminal saat pertama kali dijalankan. Lupa? Jalankan
+        Password awal tampil saat AmbisRouter pertama kali dijalankan. Lupa? Klik kanan ikon
+        AmbisRouter di dekat jam, lalu pilih Buat password baru. Tanpa ikon itu, jalankan
         <code>ambis-router reset-password</code>.
       </p>
       <form onsubmit={submitLogin}>
