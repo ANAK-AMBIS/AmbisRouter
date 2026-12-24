@@ -27,12 +27,13 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 | OAuth social/lease | `GET/POST /api/oauth/kiro/{social-authorize,social-exchange}`, `GET/POST /api/oauth/{minimax-code,minimax-code-global}/{lease-connect,lease-status}` |
 | OIDC | `GET /api/auth/oidc/{providers,start,callback,test}` |
 | SAML | `GET/POST /api/auth/saml/{metadata,start,acs,test}` |
-| Deploy | `POST /api/proxy-pools/{id}/deploy/{vercel,netlify,deno,cloudflare}`, `POST /api/proxy-pools/{vercel,netlify,deno,cloudflare}-deploy`, `POST /api/version/update` |
+| Deploy | `POST /api/proxy-pools/{id}/deploy/{vercel,netlify,deno,cloudflare}`, `POST /api/proxy-pools/{vercel,netlify,deno,cloudflare}-deploy` |
 | Media | `POST /v1/embeddings`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `GET /v1/audio/voices` |
 | Video | `POST /v1/videos/{generations,edits,extensions}`, `GET /v1/videos/{id}` |
 | Chat | `POST /v1/chat/completions`, `/v1/messages`, `/v1/messages/count_tokens` (lokal), `/v1/responses`, `/v1/responses/compact` |
 | Util | `POST /v1/search`, `/v1/systemone`, `GET|POST /v1/web/fetch`, `GET /v1/models/info` |
 | Proxy pools | `GET/POST /api/proxy-pools`, `GET/PUT/DELETE /api/proxy-pools/{id}`, `POST /api/proxy-pools/{id}/test` |
+| Aplikasi | `GET /api/app`, `PUT /api/app/autostart`, `POST /api/app/update/{check,install}`; `POST /api/shutdown` benar-benar menghentikan router |
 | CLI tools | `GET /api/cli-tools`, `POST /api/cli-tools/{claude,codex,opencode,cline,copilot}/{apply,restore}`, `GET /api/cli-tools/all-statuses`, `GET/PUT /api/cli-tools/{tool}/settings` |
 | Console Log | `GET/DELETE /api/logs`, `GET /api/logs/stream` (SSE; 1000 baris terakhir, hanya di memori) |
 | Headroom | `GET /api/headroom/{status,extras}`, `POST /api/headroom/{start,stop,restart}` |
@@ -77,7 +78,8 @@ Akun dan login:
 - Translator SSE hanya snapshot event lalu tutup; MCP `tools/call` stub + SSE handshake event (tanpa plugin nyata); pxlpipe install stub, proses hanya spawn bila `PXL_PIPE_BIN` diset.
 - `usage/stream` SSE mengirim satu snapshot event lalu tutup; bukan long-lived stream + keepalive 9router.
 - PUT combo hanya menyimpan field typed `Combo` (`name`, `kind`, `models`); field tambahan digema di respons tetapi tidak dipersisten.
-- Deploy dan update versi masih stub bila env `*_BIN`/`UPDATE_BIN` tidak diset; tidak ada fetch/shell/process exit tanpa env.
+- Ikon tray dan jalan saat login hanya di Windows; di Linux dan macOS dijalankan dari terminal.
+- Deploy masih stub bila env `DEPLOY_*_BIN` tidak diset; tidak ada fetch/shell/process exit tanpa env.
 - OIDC `id_token` diverifikasi JWKS via `jsonwebtoken` (kid, alg, iss, aud, nonce, exp). SAML RSA-SHA256 signature diverifikasi dari `SAML_IDP_CERT` (atau `settings.extra.samlCert`), termasuk digest assertion + `InResponseTo`; AuthnRequest sudah DEFLATE RFC1951. XMLDSig masih subset: SignedInfo dipakai apa adanya tanpa C14N penuh — tambah binding xmlsec/libxml2 untuk IdP eksotis. `/api/auth/status` masih melaporkan `oidcConfigured:false`.
 
 Urutan kerja berikutnya ada di [RENCANA-LOKAL.md](RENCANA-LOKAL.md).

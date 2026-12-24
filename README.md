@@ -14,6 +14,9 @@ src/           gateway /v1/*, CRUD /api/*, OAuth, dashboard tertanam (web/dist)
 src/chat.rs    pilih akun, pindah akun, catat pemakaian untuk endpoint chat
 src/combo.rs   urutan model combo; fusion dan smart ada di src/ensemble.rs
 src/cli_tools/ mengatur Claude Code, Codex, OpenCode, Cline, dan Copilot
+src/update.rs  pembaruan bertanda tangan; format rilisnya di crates/release
+src/tray.rs    ikon tray Windows (fitur `desktop`)
+installer/     installer Windows; dibuat lewat scripts/package.ps1
 src/oauth/     login provider; refresh.rs memperpanjang token sebelum habis
 src/token_saver/  penghemat token (RTK, Caveman, Ponytail, Headroom)
 crates/engine  registry provider, terjemahan format, pengiriman ke provider, proxy
@@ -28,7 +31,25 @@ Data 9router disalin lewat **Settings → Periksa data 9router**: dashboard menu
 
 Cakupan route: [BACKEND-PARITY.md](BACKEND-PARITY.md). Katalog: 118 provider, 143 preset, 1267 model.
 
-## Jalankan
+## Pasang
+
+Unduhan ada di [halaman rilis](https://github.com/ANAK-AMBIS/AmbisRouter/releases).
+
+- **Windows, dipasang:** jalankan `AmbisRouter-Setup-….exe`. Tidak butuh hak admin, Node, atau Rust.
+- **Windows, portable:** ekstrak `AmbisRouter-…-portable.zip`, lalu klik dua kali `ambis-router.exe`. Datanya di folder `data` di sebelahnya.
+- **Linux dan macOS:** ekstrak `.tar.gz`, lalu jalankan `./ambis-router` di terminal. Belum ada ikon tray.
+
+Windows SmartScreen bisa memperingatkan karena exe-nya belum memakai sertifikat berbayar.
+
+Saat pertama dijalankan, sebuah jendela menampilkan password dashboard, lalu browser terbuka. Setelah itu ikon AmbisRouter ada di dekat jam: klik untuk membuka dashboard, klik kanan untuk jalan saat login (mati kalau tidak dinyalakan), password baru, dan keluar.
+
+**Pembaruan:** router memeriksa halaman rilis GitHub sekali sehari dan hanya memberi tahu; matikan di **Settings → Aplikasi**. Versi baru diunduh dan dipasang setelah Anda menekan tombolnya. File yang tanda tangannya tidak cocok ditolak, dan kalau versi baru gagal jalan, versi lama dipakai lagi.
+
+**Menghapus:** lewat Settings → Apps di Windows. Alat coding yang tersambung dikembalikan ke pengaturan lamanya. Data Anda hanya dihapus kalau Anda memilihnya. Untuk versi portable, jalankan `.\ambis-router.exe uninstall` dulu, baru hapus foldernya.
+
+Membuat rilis: [docs/rilis.md](docs/rilis.md).
+
+## Jalankan dari kode sumber
 
 Windows (PowerShell):
 
@@ -97,7 +118,7 @@ Hanya isian yang diperlukan yang diubah; komentar dan setelan lain tetap. File a
 
 ## Env
 
-- `DATA_DIR` — default `%APPDATA%\AmbisRouter` (Windows) atau `~/.ambis-router`. Instalasi lama yang datanya ada di `~/.9router` tetap memakai folder itu
+- `DATA_DIR` — default untuk versi yang dipasang: `%APPDATA%\AmbisRouter` (Windows) atau `~/.ambis-router`. Instalasi lama yang datanya ada di `~/.9router` tetap memakai folder itu
 - `PORT` — default `20128`
 - `HOST` — default `127.0.0.1`
 - `ALLOWED_HOSTS` — nama domain tambahan, dipisah koma
@@ -109,7 +130,7 @@ Hanya isian yang diperlukan yang diubah; komentar dan setelan lain tetap. File a
 - `UPSTREAM_BASE_URL` — dipakai semua koneksi yang tidak punya `baseUrl`, menggantikan alamat bawaan provider; **harus termasuk `/v1`**
 - `STREAM_FIRST_CHUNK_TIMEOUT_MS` / `STREAM_STALL_TIMEOUT_MS` — batas menunggu jawaban pertama (200 detik) dan jeda di tengah stream (360 detik)
 - `AMBIS_ALLOW_PRIVATE_UPSTREAMS` — `0` = tolak provider di localhost/LAN
-- `OAUTH_*_BASE_URL`, `OIDC_*`, `SAML_*`, `DEPLOY_*_BIN`, `UPDATE_BIN` — override endpoint/CLI native; tanpa env kebanyakan OAuth/deploy balas stub aman
+- `OAUTH_*_BASE_URL`, `OIDC_*`, `SAML_*`, `DEPLOY_*_BIN` — override endpoint/CLI native; tanpa env kebanyakan OAuth/deploy balas stub aman
 - `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET` — client OAuth Google untuk login Gemini CLI; `ANTIGRAVITY_OAUTH_CLIENT_ID` / `_SECRET` untuk memperpanjang login Antigravity. Kalau diisi saat `cargo build`, nilainya ikut tertanam di exe
 - `HEADROOM_URL` / `HEADROOM_API_KEY` — layanan Headroom untuk penghemat token; setelan di dashboard menang atas `HEADROOM_URL`
 - `RUST_LOG` — default `info`
@@ -120,7 +141,7 @@ Hanya isian yang diperlukan yang diubah; komentar dan setelan lain tetap. File a
 - `POST /v1/chat/completions` (OpenAI), `/v1/messages` (Claude), `/v1/responses` (Codex) — semua format klien bisa memakai semua provider yang didukung, termasuk stream dan tool
 - `POST /v1/messages/count_tokens` — taksiran lokal, tidak menghubungi provider
 - `GET /v1/models`, `/v1/{embeddings,images/generations,audio/*,search,systemone,web/fetch,videos/*}`
-- `/api/{settings,connections,keys,combos,aliases,usage,proxy-pools,tags,provider-nodes,translator,mcp,pxpipe,cli-tools}`
+- `/api/{settings,connections,keys,combos,aliases,usage,proxy-pools,tags,provider-nodes,translator,mcp,pxpipe,cli-tools,app}`
 - `/api/oauth/*` — import, device, authorize, native, web, kiro social, minimax lease, mimo ECDH
 - `/api/auth/{oidc,saml}/*` — SSO login
 - `GET /api/import/9router` (pratinjau), `POST` dengan `{"overwrite": false}` (jalankan)
@@ -149,13 +170,13 @@ cd web && npm ci && npm run check && npm run test && npm run build
 
 ## Status
 
-Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **699 passed, 0 failed** (24 Desember 2026, Windows).
+Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **715 passed, 0 failed** (24 Desember 2026, Windows).
 
 Peringatan produksi:
 
 - Xiaomi MiMo ECDH sudah X25519 + AES-256-GCM; mode jaringan tetap stub tanpa `OAUTH_XIAOMI_MIMO_BASE_URL`.
 - OIDC `id_token` diverifikasi JWKS (`jsonwebtoken`). SAML RSA-SHA256 + digest assertion diverifikasi; AuthnRequest DEFLATE. XMLDSig masih subset tanpa C14N penuh.
-- Deploy, updater, CLI `apply`, headroom/tunnel process control masih stub tanpa env bin.
+- Deploy dan headroom/tunnel process control masih stub tanpa env bin.
 - SSE translator/MCP/usage memakai snapshot singkat, bukan stream panjang 9router.
 
-Tambah binding xmlsec untuk C14N penuh + wrapper native sebelum dipakai sungguhan di produksi. Belum: TLS/LAN hardening, cloud sync, CLI/tray Rust.
+Tambah binding xmlsec untuk C14N penuh + wrapper native sebelum dipakai sungguhan di produksi. Belum: TLS/LAN hardening.

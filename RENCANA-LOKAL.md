@@ -1,6 +1,6 @@
 # Rencana: AmbisRouter sebagai 9router versi Rust yang diinstal per orang
 
-Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`), Tahap 4 selesai 2026-12-24 (branch `lokal/tahap-4`), Tahap 5 selesai 2026-12-24 (branch `lokal/tahap-5`). Berikutnya Tahap 6.
+Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`), Tahap 4 selesai 2026-12-24 (branch `lokal/tahap-4`), Tahap 5 selesai 2026-12-24 (branch `lokal/tahap-5`), Tahap 6 selesai di kode 2026-12-24 (branch `lokal/tahap-6`) dan menunggu rilis pertama. Berikutnya Tahap 7.
 Dokumen ini menggantikan [`PLAN-REWRITE-9ROUTER.md`](docs/arsip/PLAN-REWRITE-9ROUTER.md) untuk urutan kerja. Detail kontrak di dokumen lama (cooldown, timeout, bentuk error) tetap berlaku.
 
 ## Tujuan
@@ -139,6 +139,16 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 - Sertakan lisensi MIT 9router, karena sebagian kode diterjemahkan dari sana.
 
 **Selesai jika:** Windows bersih tanpa Node dan Rust bisa menginstal, memakai, memperbarui, dan menghapus aplikasi.
+
+**Hasil:** installer, versi portable, ikon tray, dan pembaruan bertanda tangan (Ed25519) sudah ada, dan alur rilis GitHub ditulis. Diuji di Windows 11 dengan folder pengguna kosong dan PATH berisi Windows saja: pasang tanpa hak admin, pakai, sambungkan Claude Code, perbarui, pasang ulang, lalu hapus. Versi baru yang sengaja dibuat rusak diganti lagi dengan yang lama. Tempat rilisnya **tiruan** di komputer sendiri.
+
+Yang belum:
+
+- Rilis sungguhan. Kunci tanda tangan harus dibuat pemilik repo dulu; langkahnya di [docs/rilis.md](docs/rilis.md). Alur rilis di GitHub, termasuk build Linux dan macOS, belum pernah dijalankan.
+- Uji di komputer Windows yang benar-benar baru dipasang.
+- Ikon tray dan jalan saat login di Linux dan macOS.
+- Sertifikat Authenticode, jadi SmartScreen memperingatkan pada unduhan pertama.
+- Lisensi untuk repo ini sendiri. Lisensi MIT 9router dan lisensi semua pustaka sudah ikut di exe (`/licenses.txt`).
 
 ### Tahap 7: Menyusul
 
