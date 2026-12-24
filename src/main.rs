@@ -1,15 +1,14 @@
-use ambis_router::local_guard::bind_host;
+use ambis_router::local_guard::{bind_host, own_address, port};
 use ambis_router::database::Database;
 use ambis_router::oauth::refresh::keep_fresh;
-use ambis_router::{app, data_dir, router, setup, Components, WritableConfigStore};
+use ambis_router::{app, console_log, data_dir, router, setup, Components, WritableConfigStore};
 use std::fs::{File, TryLockError};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
+use tracing_subscriber::prelude::*;
 use tracing_subscriber::EnvFilter;
-
-const DEFAULT_PORT: u16 = 20128;
 
 const HELP: &str = "\
 AmbisRouter: router AI lokal
@@ -23,10 +22,10 @@ Pengaturan lewat environment: PORT, HOST, DATA_DIR, ALLOWED_HOSTS, OPEN_BROWSER=
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with(tracing_subscriber::fmt::layer())
+        .with(console_log::Capture)
         .init();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -65,10 +64,7 @@ fn reset_password() -> Result<(), String> {
 
 async fn serve(browser: bool) -> Result<(), String> {
     let host = bind_host()?;
-    let port = match std::env::var("PORT").ok().filter(|p| !p.is_empty()) {
-        Some(raw) => raw.parse().map_err(|_| format!("PORT harus angka 1-65535 (sekarang: {raw})"))?,
-        None => DEFAULT_PORT,
-    };
+    let port = port()?;
     let browser = browser && std::env::var("OPEN_BROWSER").map_or(true, |v| v != "0" && v != "false");
     let dir = data_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("folder data {} gagal dibuat: {e}", dir.display()))?;
@@ -91,7 +87,7 @@ async fn serve(browser: bool) -> Result<(), String> {
 
     // Alamat yang bisa dibuka dari komputer ini sendiri.
     let reachable = if host.is_unspecified() { IpAddr::V4(Ipv4Addr::LOCALHOST) } else { host };
-    let url = format!("http://{}", SocketAddr::new(reachable, port));
+    let url = own_address();
     // Diperiksa lebih dulu supaya browser tidak membuka program lain yang memakai port ini.
     drop(tokio::net::TcpListener::bind((host, port)).await.map_err(|e| port_error(port, &e))?);
     let _ = std::fs::write(dir.join("ambis-router.url"), &url);

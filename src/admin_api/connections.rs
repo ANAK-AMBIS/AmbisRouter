@@ -53,6 +53,7 @@ pub async fn list(State(state): State<Arc<Components>>) -> ApiResult {
     let snap = state.loader.snapshot();
     let with_status = |conn: &Connection| -> Result<Value, ApiError> {
         let mut out = as_value(&masked(conn))?;
+        out["hasQuota"] = json!(crate::quota::supported(&conn.provider));
         out["needsLogin"] = json!(state.tokens.needs_login(conn));
         out["resting"] = json!(state.picker.resting(conn).map(|rest| {
             json!({ "seconds": rest.remaining.as_secs().max(1), "models": rest.models })

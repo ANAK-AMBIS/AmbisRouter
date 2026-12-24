@@ -117,22 +117,6 @@ async fn settings_put_get_persists_and_merges() {
 }
 
 #[tokio::test]
-async fn apply_is_unsupported_stub() {
-    let (base, _) = spawn().await;
-    let res = reqwest::Client::new()
-        .post(format!("{base}/api/cli-tools/codex/apply"))
-        .json(&json!({ "baseUrl": "http://localhost" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let body: Value = res.json().await.unwrap();
-    assert_eq!(body["success"], false);
-    assert_eq!(body["error"], "apply requires native CLI");
-    assert_eq!(body["code"], "UNSUPPORTED");
-}
-
-#[tokio::test]
 async fn headroom_start_status_stop() {
     let (base, _) = spawn().await;
     let client = reqwest::Client::new();

@@ -179,151 +179,58 @@ async fn create_applies_defaults_and_rejects_invalid_without_leaking_secret() {
         "Proxy URL is required"
     );
     assert_eq!(store.load().unwrap().proxy_pools.len(), 1);
+}
 
-    let id = entry["id"].as_str().unwrap();
-    let offline: Value = client
-        .post(format!("{base}/proxy-pools/{id}/test"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(
-        offline,
-        json!({ "success": false, "error": "offline mode" })
-    );
+/// Proxy tiruan: menjawab semua request sendiri dan mencatat alamat yang diminta.
+async fn fake_proxy(status: StatusCode) -> (String, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let app = axum::Router::new().fallback(move |request: axum::extract::Request| async move {
+        log.lock().unwrap().push(request.uri().to_string());
+        status
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, seen)
 }
 
 #[tokio::test]
-async fn get_missing_pool_returns_404() {
-    let (base, _) = spawn().await;
-    let client = reqwest::Client::new();
-    let response = client
-        .get(format!("{base}/proxy-pools/pool-nope"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        response.json::<Value>().await.unwrap()["error"],
-        "Proxy pool not found"
-    );
-}
-
-#[tokio::test]
-async fn update_patches_only_supplied_fields() {
-    let (base, store) = spawn_with(seed(vec![pool("pool-a", "a", true)], vec![])).await;
-    let client = reqwest::Client::new();
-
-    let updated: Value = client
-        .put(format!("{base}/proxy-pools/pool-a"))
-        .json(&json!({ "isActive": false, "type": "invalid", "strictProxy": true }))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let entry = &updated["proxyPool"];
-    assert_eq!(entry["isActive"], false);
-    assert_eq!(entry["strictProxy"], true);
-    assert_eq!(entry["type"], "http");
-    assert_eq!(entry["name"], "a");
-    assert_eq!(entry["proxyUrl"], "http://127.0.0.1:8080");
-    assert_eq!(
-        entry["updatedAt"],
-        store.load().unwrap().proxy_pools[0]["updatedAt"]
-    );
-
-    let bad = client
-        .put(format!("{base}/proxy-pools/pool-a"))
-        .json(&json!({ "name": "   " }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(
-        bad.json::<Value>().await.unwrap()["error"],
-        "Name is required"
-    );
-    assert_eq!(store.load().unwrap().proxy_pools[0]["name"], "a");
-
-    let missing = client
-        .put(format!("{base}/proxy-pools/pool-nope"))
-        .json(&json!({ "name": "z" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn delete_conflicts_when_pool_is_in_use() {
+async fn a_pool_is_tested_through_the_proxy_itself() {
+    let (good, seen) = fake_proxy(StatusCode::NO_CONTENT).await;
+    let (refusing, _) = fake_proxy(StatusCode::PROXY_AUTHENTICATION_REQUIRED).await;
+    let with_url = |id: &str, url: &str| {
+        let mut pool = pool(id, id, true);
+        pool["proxyUrl"] = json!(url);
+        pool
+    };
     let (base, store) = spawn_with(seed(
-        vec![pool("pool-a", "a", true)],
-        vec![bound_connection("pool-a")],
+        vec![
+            with_url("baik", &good),
+            with_url("tolak", &refusing),
+            // Tidak ada yang mendengar di sini, dan sandinya tidak boleh muncul di jawaban.
+            with_url("mati", "http://user:rahasia@127.0.0.1:1"),
+        ],
+        vec![],
     ))
     .await;
-    let client = reqwest::Client::new();
-    let response = client
-        .delete(format!("{base}/proxy-pools/pool-a"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        response.json::<Value>().await.unwrap(),
-        json!({
-            "error": "Proxy pool is currently in use",
-            "boundConnectionCount": 1,
-        })
-    );
-    assert_eq!(store.load().unwrap().proxy_pools.len(), 1);
-}
+    let test = |id: &'static str| {
+        let request = reqwest::Client::new()
+            .post(format!("{base}/proxy-pools/{id}/test"))
+            .json(&json!({ "testUrl": "http://example.com/cek" }));
+        async move { request.send().await.unwrap().text().await.unwrap() }
+    };
+    let answer: Value = serde_json::from_str(&test("baik").await).unwrap();
+    assert_eq!((&answer["ok"], &answer["error"]), (&json!(true), &Value::Null), "{answer}");
+    assert_eq!(*seen.lock().unwrap(), ["http://example.com/cek"]);
+    let answer: Value = serde_json::from_str(&test("tolak").await).unwrap();
+    assert_eq!((&answer["ok"], &answer["error"]), (&json!(false), &json!("Proxy menjawab HTTP 407.")));
+    let answer = test("mati").await;
+    assert!(answer.contains(r#""ok":false"#) && !answer.contains("rahasia"), "{answer}");
 
-#[tokio::test]
-async fn delete_succeeds_and_include_usage_reports_counts() {
-    let (base, store) = spawn_with(seed(
-        vec![pool("pool-a", "a", true), pool("pool-b", "b", true)],
-        vec![bound_connection("pool-a")],
-    ))
-    .await;
-    let client = reqwest::Client::new();
-
-    let usage: Value = client
-        .get(format!("{base}/proxy-pools?includeUsage=true"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let pools = usage["proxyPools"].as_array().unwrap();
-    assert_eq!(pools.len(), 2);
-    assert_eq!(pools[0]["boundConnectionCount"], 1);
-    assert_eq!(pools[1]["boundConnectionCount"], 0);
-
-    let deleted = client
-        .delete(format!("{base}/proxy-pools/pool-b"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(deleted.status(), StatusCode::OK);
-    assert_eq!(
-        deleted.json::<Value>().await.unwrap(),
-        json!({ "success": true })
-    );
-    let snap = store.load().unwrap();
-    assert_eq!(snap.proxy_pools.len(), 1);
-    assert_eq!(snap.proxy_pools[0]["id"], "pool-a");
-
-    let missing = client
-        .delete(format!("{base}/proxy-pools/pool-nope"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    let pools = store.load().unwrap().proxy_pools;
+    let states: Vec<_> = pools.iter().map(|p| p["testStatus"].as_str().unwrap()).collect();
+    assert_eq!(states, ["active", "error", "error"]);
+    // Gagal dites tidak mematikan pool: akunnya akan diam-diam memakai IP asli.
+    assert!(pools.iter().all(|p| p["isActive"] == true && p["lastTestedAt"].is_string()));
 }

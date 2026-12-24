@@ -66,6 +66,8 @@ impl Recorder {
                 self.event.saved_tokens = token_saver::saved_tokens(before, after, self.event.prompt_tokens);
             }
         }
+        let UsageEvent { model, provider, latency_ms, prompt_tokens, completion_tokens, .. } = &self.event;
+        tracing::info!(%provider, %model, status, masuk = prompt_tokens, keluar = completion_tokens, ms = latency_ms, "request");
         if let Err(e) = self.db.record(&self.event) {
             tracing::warn!(error = %e, "catatan pemakaian gagal ditulis");
         }

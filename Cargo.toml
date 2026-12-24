@@ -57,4 +57,7 @@ chrono = { workspace = true }
 futures-util = "0.3"
 tower-http = { version = "0.6", features = ["fs"] }
 tracing = "0.1"
+# Mengubah config alat lain tanpa membuang komentar dan urutan milik pengguna.
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
+toml_edit = "0.25"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

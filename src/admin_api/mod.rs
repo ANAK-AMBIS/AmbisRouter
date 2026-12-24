@@ -1,10 +1,12 @@
 pub mod aliases;
+pub mod cli_tools;
 pub mod combos;
 pub mod connections;
 pub mod deployment;
 pub mod import;
 pub mod keys;
 pub mod local_ops;
+pub mod logs;
 pub mod mcp_api;
 pub mod models;
 pub mod oidc_saml;
@@ -103,6 +105,8 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/shutdown", post(system::shutdown))
         .merge(models::router())
         .merge(provider_probes::router())
+        .merge(cli_tools::router())
+        .merge(logs::router())
         .merge(local_ops::router())
         .merge(deployment::router())
         .merge(proxy_pools::router())

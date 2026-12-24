@@ -1,6 +1,7 @@
 //! Parity endpoint CLI tools + headroom + tunnel dari 9router.
 //! Semua operasi lokal/contract-only: tidak membaca isi config tool, tidak
 //! mengubah file di luar snapshot, tidak spawn proses kecuali env *_BIN diset.
+//! Yang benar-benar mengubah config alat ada di `cli_tools.rs`.
 
 use crate::{ApiError, ApiResult, Components, Snapshot};
 use axum::extract::{Path, State};
@@ -9,6 +10,7 @@ use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 /// (tool id, candidates config relatif terhadap HOME) — diambil dari route
 /// `src/app/api/cli-tools/*-settings/route.js` di 9router.
@@ -48,7 +50,6 @@ pub fn router() -> Router<Arc<Components>> {
             "/cli-tools/{tool}/settings",
             get(tool_settings_get).put(tool_settings_put),
         )
-        .route("/cli-tools/{tool}/apply", post(tool_apply))
         .route("/headroom/status", get(headroom_status))
         .route("/headroom/start", post(headroom_start))
         .route("/headroom/stop", post(headroom_stop))
@@ -176,17 +177,6 @@ pub async fn tool_settings_put(
     Ok(Json(json!({ "settings": merged })))
 }
 
-/// POST /api/cli-tools/{tool}/apply — kontrak saja.
-pub async fn tool_apply(Path(_tool): Path<String>) -> Json<Value> {
-    // ponytail: apply butuh native CLI & akses tulis HOME; tidak diport.
-    // Upgrade: shell out ke binary tool via allowlist + timeout bila diizinkan.
-    Json(json!({
-        "success": false,
-        "error": "apply requires native CLI",
-        "code": "UNSUPPORTED",
-    }))
-}
-
 #[derive(Clone, Copy, Debug, Default)]
 struct HeadroomState {
     running: bool,
@@ -213,10 +203,17 @@ fn headroom_view(state: &HeadroomState) -> Value {
     })
 }
 
-/// GET /api/headroom/status.
-pub async fn headroom_status() -> Json<Value> {
+/// GET /api/headroom/status. `reachable` = layanan di alamat yang tersimpan benar-benar menjawab.
+pub async fn headroom_status(State(state): State<Arc<Components>>) -> Json<Value> {
+    let snap = state.loader.snapshot();
+    let url = crate::token_saver::headroom::address(snap.settings.extra["headroomUrl"].as_str());
+    let probe = crate::outbound::client().get(format!("{url}/health")).timeout(Duration::from_secs(2));
+    let reachable = probe.send().await.is_ok_and(|answer| answer.status().is_success());
     let state = headroom().lock().unwrap_or_else(|e| e.into_inner());
-    Json(headroom_view(&state))
+    let mut view = headroom_view(&state);
+    view["url"] = json!(url);
+    view["reachable"] = json!(reachable);
+    Json(view)
 }
 
 fn spawn_headroom() {

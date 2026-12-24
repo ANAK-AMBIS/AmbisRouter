@@ -3,8 +3,10 @@ pub mod admin_api;
 pub mod admin_auth;
 pub mod app;
 pub mod chat;
+pub mod cli_tools;
 pub mod combo;
 pub mod config;
+pub mod console_log;
 pub mod contracts;
 pub mod dashboard;
 pub mod dashboard_auth;
@@ -65,13 +67,17 @@ pub struct Components {
     pub combo: Combos,
     pub tokens: oauth::refresh::Tokens,
     pub db: Arc<Database>,
+    /// Config alat coding di komputer ini. Kosong di test, supaya config asli tidak tersentuh.
+    pub machine: Option<cli_tools::Machine>,
 }
 
 impl Components {
     /// Aplikasi sungguhan: config dan riwayat pemakaian di satu database di folder data.
     pub fn open(dir: &Path) -> Result<Self, BridgeError> {
         let db = Arc::new(Database::open(dir)?);
-        Ok(Self::build(db.clone(), db.clone(), db))
+        let mut components = Self::build(db.clone(), db.clone(), db);
+        components.machine = cli_tools::Machine::from_env();
+        Ok(components)
     }
 
     /// Test gateway: baca config dari store yang diinject, sisanya di memori.
@@ -98,6 +104,7 @@ impl Components {
             combo: Combos::default(),
             tokens: oauth::refresh::Tokens::default(),
             db,
+            machine: None,
         }
     }
 }

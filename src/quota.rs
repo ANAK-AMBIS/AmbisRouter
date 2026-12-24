@@ -47,6 +47,15 @@ pub async fn show(
     Ok(Json(answer))
 }
 
+/// Provider yang bisa ditanya; daftarnya sama dengan cabang di `Ask::run`.
+pub fn supported(provider: &str) -> bool {
+    matches!(
+        provider,
+        "claude" | "codex" | "github" | "kiro" | "gemini-cli" | "codebuddy-cn" | "glm" | "glm-cn"
+            | "deepseek" | "kimi" | "minimax" | "minimax-cn" | "opencode-go" | "commandcode"
+    )
+}
+
 struct Ask<'a> {
     snap: &'a Snapshot,
     conn: &'a Connection,
@@ -98,6 +107,11 @@ impl Ask<'_> {
             "gemini-cli" => self.gemini().await?,
             "codebuddy-cn" => self.codebuddy().await?,
             "glm" | "glm-cn" => self.glm().await?,
+            "deepseek" => self.deepseek().await?,
+            "kimi" => self.kimi().await?,
+            "minimax" | "minimax-cn" => self.minimax().await?,
+            "opencode-go" => self.opencode().await?,
+            "commandcode" => self.commandcode().await?,
             _ => return Err("Provider ini belum bisa ditanya sisa kuotanya.".into()),
         };
         if quotas.is_empty() {
@@ -312,5 +326,133 @@ impl Ask<'_> {
             quotas.insert(name, percent(&limit["percentage"], &limit["nextResetTime"]));
         }
         Ok((answer["data"]["level"].clone(), quotas))
+    }
+
+    /// Saldo uang, bukan kuota: tidak ada batas atas maupun waktu isi ulang.
+    async fn deepseek(&self) -> Result<(Value, Map<String, Value>), String> {
+        let request = self.get("https://api.deepseek.com/user/balance").bearer_auth(self.token());
+        let answer = self.json(request).await?;
+        let mut quotas = Map::new();
+        for info in answer["balance_infos"].as_array().into_iter().flatten() {
+            let currency = text(info, "currency").unwrap_or("").to_uppercase();
+            let balance = number(&info["total_balance"]).max(0.0);
+            let mut out = row(0.0, balance, &Value::Null);
+            out["currency"] = json!(currency);
+            quotas.insert(format!("saldo {currency}"), out);
+        }
+        let plan = if answer["is_available"] == false { "Saldo habis" } else { "DeepSeek" };
+        Ok((json!(plan), quotas))
+    }
+
+    async fn kimi(&self) -> Result<(Value, Map<String, Value>), String> {
+        let request = self.get("https://api.kimi.com/coding/v1/usages");
+        let request = match text(&self.conn.data, "apiKey") {
+            Some(key) => request.header("x-api-key", key),
+            None => request.bearer_auth(self.token()),
+        };
+        let answer = self.json(request).await?;
+        let mut quotas = Map::new();
+        let mut add = |name: &str, of: &Value| {
+            let total = number(&of["limit"]);
+            if total > 0.0 {
+                let used = if of["remaining"].is_null() { number(&of["used"]) } else { total - number(&of["remaining"]) };
+                let reset = ["resetTime", "reset_at", "resetAt"].iter().map(|key| &of[*key]).find(|v| !v.is_null());
+                quotas.insert(name.into(), row(used, total, reset.unwrap_or(&Value::Null)));
+            }
+        };
+        add("mingguan", &answer["usage"]);
+        for limit in answer["limits"].as_array().into_iter().flatten() {
+            add("batas request", &limit["detail"]);
+        }
+        let level = answer.pointer("/user/membership/level").and_then(Value::as_str).unwrap_or("Kimi");
+        Ok((json!(level.trim_start_matches("LEVEL_").to_lowercase()), quotas))
+    }
+
+    async fn minimax(&self) -> Result<(Value, Map<String, Value>), String> {
+        let urls = match self.conn.provider.as_str() {
+            "minimax-cn" => [
+                "https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains",
+                "https://api.minimaxi.com/v1/api/openplatform/coding_plan/remains",
+            ],
+            _ => [
+                "https://www.minimax.io/v1/token_plan/remains",
+                "https://api.minimax.io/v1/api/openplatform/coding_plan/remains",
+            ],
+        };
+        let mut url = urls[0];
+        let mut answer = self.json(self.get(url).bearer_auth(self.token())).await;
+        if answer.is_err() {
+            url = urls[1];
+            answer = self.json(self.get(url).bearer_auth(self.token())).await;
+        }
+        let answer = answer?;
+        if number(&answer["base_resp"]["status_code"]) != 0.0 {
+            return Err("MiniMax menolak key ini. Kuota hanya ada untuk paket Token Plan atau Coding Plan.".into());
+        }
+        // Alamat lama menghitung sisa, alamat baru menghitung yang terpakai.
+        let counts_left = url.contains("/coding_plan/");
+        let mut quotas = Map::new();
+        for model in answer["model_remains"].as_array().into_iter().flatten() {
+            let name = match text(model, "model_name").unwrap_or("MiniMax") {
+                "MiniMax-M*" | "general" => "seri M",
+                name => name,
+            };
+            for (window, span, left, end) in
+                [("current_interval", "5 jam", "remains_time", "end_time"), ("current_weekly", "7 hari", "weekly_remains_time", "weekly_end_time")]
+            {
+                let total = number(&model[format!("{window}_total_count")]);
+                let count = number(&model[format!("{window}_usage_count")]);
+                let percent_left = &model[format!("{window}_remaining_percent")];
+                let reset = match number(&model[left]) {
+                    left if left > 0.0 => json!(chrono::Utc::now().timestamp_millis() + left as i64),
+                    _ => model[end].clone(),
+                };
+                let out = match (total > 0.0, percent_left.is_null()) {
+                    (true, _) => row(if counts_left { total - count } else { count }, total, &reset),
+                    (false, false) => percent(&json!(100.0 - number(percent_left)), &reset),
+                    (false, true) => continue,
+                };
+                quotas.insert(format!("{name} {span}"), out);
+            }
+        }
+        Ok((json!("MiniMax"), quotas))
+    }
+
+    async fn opencode(&self) -> Result<(Value, Map<String, Value>), String> {
+        let request = self.get("https://opencode.ai/zen/go/v1/usage").bearer_auth(self.token());
+        let answer = self.json(request).await?;
+        let mut quotas = Map::new();
+        for (key, name) in [("rolling", "berjalan"), ("weekly", "mingguan"), ("monthly", "bulanan")] {
+            let window = &answer["usage"][key];
+            if !window["percent"].is_null() {
+                quotas.insert(name.into(), percent(&window["percent"], &window["resetsAt"]));
+            }
+        }
+        Ok((json!("OpenCode Go"), quotas))
+    }
+
+    async fn commandcode(&self) -> Result<(Value, Map<String, Value>), String> {
+        let ask = |path: &str, org: &Value| {
+            let request = self.get(&format!("https://api.commandcode.ai/alpha/{path}")).bearer_auth(self.token());
+            self.json(match org.as_str() {
+                Some(org) => request.query(&[("orgId", org)]),
+                None => request,
+            })
+        };
+        let who = ask("whoami", &Value::Null).await?;
+        let org = &who["org"]["id"];
+        let (credits, plan) = tokio::try_join!(ask("billing/credits", org), ask("billing/subscriptions", org))?;
+        let mut quotas = Map::new();
+        let left: f64 = ["monthlyCredits", "purchasedCredits", "freeCredits"].iter().map(|key| number(&credits["credits"][*key])).sum();
+        let mut out = row(0.0, left, &plan["data"]["currentPeriodEnd"]);
+        out["currency"] = json!("kredit");
+        quotas.insert("saldo".into(), out);
+        for (key, name) in [("fiveHour", "5 jam"), ("weekly", "7 hari")] {
+            let window = &credits["windowLimits"][key];
+            if number(&window["cap"]) > 0.0 {
+                quotas.insert(name.into(), row(number(&window["used"]), number(&window["cap"]), &window["resetAt"]));
+            }
+        }
+        Ok((plan["data"]["planId"].clone(), quotas))
     }
 }

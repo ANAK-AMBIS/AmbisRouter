@@ -1,6 +1,6 @@
 //! Parity endpoint 9router untuk proxy pools.
-//! Ponytail: tidak ada probe jaringan — lihat `test`.
 
+use ambis_engine::transport::{ProxyRoute, ReqwestClient};
 use crate::{ApiError, ApiResult, Components, Snapshot};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -9,6 +9,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const TYPES: &[&str] = &["http", "vercel", "cloudflare", "deno", "netlify"];
 
@@ -255,10 +256,46 @@ pub async fn delete(
     Ok((StatusCode::OK, Json(json!({ "success": true }))))
 }
 
-pub async fn test(State(state): State<Arc<Components>>, Path(id): Path<String>) -> ApiResult {
-    // ponytail: source memanggil testProxyUrl / testVercelRelay (network nyata).
-    // Offline mode: tidak ada upstream dipanggil, status 200 sesuai kontrak ini.
+/// Alamat tujuan yang ringan; jawabannya kosong dan tidak memuat data apa pun.
+const TEST_URL: &str = "https://www.gstatic.com/generate_204";
+
+/// Coba buka satu alamat lewat pool ini saja, tanpa jatuh ke koneksi langsung.
+/// Hasilnya disimpan; pool tidak dimatikan otomatis, karena akunnya lalu memakai IP asli.
+pub async fn test(
+    State(state): State<Arc<Components>>,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> ApiResult {
     let snap = state.loader.snapshot();
-    find_pool(&snap, &id)?;
-    Ok(Json(json!({ "success": false, "error": "offline mode" })))
+    let mut pool = find_pool(&snap, &id)?.clone();
+    pool["isActive"] = json!(true);
+    pool["strictProxy"] = json!(true);
+    pool["noProxy"] = json!("");
+    let route = ProxyRoute::for_connection(&json!({ "proxyPoolId": id }), &[pool]);
+    let url = body.as_ref().and_then(|b| b["testUrl"].as_str()).unwrap_or(TEST_URL);
+    let request = crate::outbound::client()
+        .get(url)
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| ApiError::bad("testUrl tidak sah"))?;
+    let started = Instant::now();
+    let answer = ReqwestClient::new().execute_via(request, &route).await;
+    let elapsed = started.elapsed().as_millis() as u64;
+    let error = match &answer {
+        Ok(answer) if answer.status().as_u16() < 400 => None,
+        Ok(answer) => Some(format!("Proxy menjawab HTTP {}.", answer.status().as_u16())),
+        // Pesan aslinya bisa memuat alamat proxy beserta sandinya.
+        Err(_) => Some("Proxy tidak menjawab.".to_owned()),
+    };
+
+    let mut snap = state.loader.snapshot().as_ref().clone();
+    let stored = snap.proxy_pools.iter_mut().find(|pool| pool["id"] == id.as_str());
+    let stored = stored.ok_or_else(|| ApiError::not_found("Proxy pool not found"))?;
+    stored["testStatus"] = json!(if error.is_none() { "active" } else { "error" });
+    stored["lastTestedAt"] = json!(crate::oauth::common::now_iso());
+    stored["lastError"] = json!(error);
+    let view = masked(stored);
+    state.config.save(&snap)?;
+    state.loader.invalidate();
+    Ok(Json(json!({ "ok": error.is_none(), "error": error, "elapsedMs": elapsed, "proxyPool": view })))
 }

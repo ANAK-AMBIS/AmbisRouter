@@ -44,6 +44,19 @@ async fn provider(State(seen): State<Seen>, request: Request) -> Response {
             "five_hour": { "utilization": 40.0, "resets_at": "2030-01-01T00:00:00Z" },
             "seven_day": null,
         }),
+        ("", "Bearer saldo") => json!({ "is_available": true, "balance_infos": [{ "currency": "usd", "total_balance": "4.5" }] }),
+        ("", "Bearer jendela") => json!({
+            "usage": { "limit": "200", "remaining": "50", "rolling": { "percent": 30, "resetsAt": "2030-01-01T00:00:00Z" } },
+            "user": { "membership": { "level": "LEVEL_PRO" } },
+        }),
+        ("", "Bearer sisa") => json!({ "model_remains": [{
+            "model_name": "MiniMax-M*", "current_interval_total_count": 100, "current_interval_usage_count": 25,
+            "remains_time": 60_000, "current_weekly_remaining_percent": 80,
+        }] }),
+        ("", "Bearer kredit") => json!({
+            "org": { "id": "o" }, "data": { "planId": "individual-pro" }, "credits": { "monthlyCredits": 7, "freeCredits": 1 },
+            "windowLimits": { "fiveHour": { "used": 3, "cap": 12 } },
+        }),
         (b, _) if b.contains("grant_type=") => json!({ "access_token": "ya29", "refresh_token": "1//r", "expires_in": 3600 }),
         (b, _) if b.contains("tierId") => json!({ "done": true, "response": { "cloudaicompanionProject": { "id": "proyek" } } }),
         _ => json!({ "allowedTiers": [{ "id": "free-tier", "isDefault": true }] }),
@@ -185,6 +198,30 @@ async fn kiro_answers_in_the_clients_own_format() {
     let usage = &gw.state.db.recent_usage(1).unwrap()[0];
     assert_eq!((&usage["promptTokens"], &usage["completionTokens"]), (&json!(12), &json!(3)));
     assert!(usage["cost"].as_f64().unwrap() > 0.0, "{usage}");
+}
+
+#[tokio::test]
+async fn balances_and_windows_are_read_per_provider() {
+    let accounts = [("deepseek", "saldo"), ("kimi", "jendela"), ("opencode-go", "jendela"), ("minimax", "sisa"), ("commandcode", "kredit")];
+    let gw = gateway(|_| {
+        accounts.iter().map(|(id, key)| conn(id, json!(if *id == "kimi" { json!({ "accessToken": key }) } else { json!({ "apiKey": key }) }))).collect()
+    })
+    .await;
+    let ask = async |id: &str| {
+        let answer = gw.get(&format!("/api/usage/akun-{id}")).await;
+        assert!(quota::supported(id) && answer["quotas"].is_object(), "{id}: {answer}");
+        answer
+    };
+    let left = |answer: &Value, name: &str| answer["quotas"][name]["remaining"].as_f64().unwrap_or_else(|| panic!("{name}: {answer}"));
+    let answer = ask("deepseek").await;
+    assert_eq!((left(&answer, "saldo USD"), &answer["quotas"]["saldo USD"]["currency"]), (4.5, &json!("USD")));
+    let answer = ask("kimi").await;
+    assert_eq!((left(&answer, "mingguan"), &answer["plan"]), (50.0, &json!("pro")));
+    assert_eq!(left(&ask("opencode-go").await, "berjalan"), 70.0);
+    let answer = ask("minimax").await;
+    assert_eq!((left(&answer, "seri M 5 jam"), left(&answer, "seri M 7 hari")), (75.0, 80.0));
+    let answer = ask("commandcode").await;
+    assert_eq!((left(&answer, "saldo"), left(&answer, "5 jam")), (8.0, 9.0));
 }
 
 #[tokio::test]

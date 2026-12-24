@@ -12,7 +12,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -57,6 +57,20 @@ pub fn bind_host() -> Result<IpAddr, String> {
             .parse()
             .map_err(|_| format!("HOST harus alamat IP, misalnya 127.0.0.1 atau 0.0.0.0 (sekarang: {raw})")),
     }
+}
+
+/// `PORT`, atau 20128 seperti 9router.
+pub fn port() -> Result<u16, String> {
+    match std::env::var("PORT").ok().filter(|p| !p.is_empty()) {
+        Some(raw) => raw.parse().map_err(|_| format!("PORT harus angka 1-65535 (sekarang: {raw})")),
+        None => Ok(20128),
+    }
+}
+
+/// Alamat router yang bisa dibuka dari komputer ini sendiri.
+pub fn own_address() -> String {
+    let host = bind_host().ok().filter(|ip| !ip.is_unspecified()).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    format!("http://{}", SocketAddr::new(host, port().unwrap_or(20128)))
 }
 
 /// `example.com:80` → `example.com`, `[::1]:80` → `[::1]`.

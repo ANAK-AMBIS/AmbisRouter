@@ -157,7 +157,8 @@ impl Call {
                     return Ok((ChatReply::Stream(stream), route));
                 }
                 Err(error) => {
-                    tracing::warn!(provider = %conn.provider, status = error.status, "percobaan chat gagal");
+                    let reason = without_secrets(&error.message, &conn);
+                    tracing::warn!(provider = %conn.provider, status = error.status, "percobaan chat gagal: {reason}");
                     let wait = error.retry_after.as_deref();
                     if !state.picker.failed(&conn, &route.model, error.status, &error.message, wait) {
                         // Akun lain akan menolak request yang sama; hanya model lain yang mungkin bisa.
@@ -337,6 +338,17 @@ fn value_chars(value: &Value) -> usize {
         Value::Object(map) => map.iter().map(|(k, v)| k.chars().count() + value_chars(v)).sum(),
         other => other.to_string().len(),
     }
+}
+
+/// Pesan provider untuk log: pendek, dan tanpa kredensial akun yang kebetulan ikut dikutip.
+fn without_secrets(message: &str, conn: &Connection) -> String {
+    let mut out: String = message.chars().take(300).collect();
+    for (key, value) in conn.data.as_object().into_iter().flatten() {
+        if let Some(secret) = value.as_str().filter(|s| s.len() >= 8 && crate::secrets::is_secret_key(key)) {
+            out = out.replace(secret, "••••");
+        }
+    }
+    out
 }
 
 /// `POST /v1/responses/compact` — khusus provider Responses; body diteruskan apa adanya.
