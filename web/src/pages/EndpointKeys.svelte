@@ -1,7 +1,11 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { data, ui, mutate } from '../lib/stores';
-  import { asString, segment } from '../lib/utils';
+  import { keyState, meter, type KeyRow } from '../lib/keys';
+  import { asString, formatTs, segment } from '../lib/utils';
+  import KeyEditor from '../components/KeyEditor.svelte';
+
+  let editing = $state<KeyRow | null>(null);
 
   let keyName = $state('');
   let keyValue = $state('');
@@ -11,10 +15,8 @@
   const query = $derived($ui.query.trim().toLowerCase());
 
   const keys = $derived(
-    $data.keys.filter(
-      (key) =>
-        asString(key.name).toLowerCase().includes(query) ||
-        asString(key.key).toLowerCase().includes(query),
+    ($data.keys as unknown as KeyRow[]).filter((key) =>
+      [key.name, key.note, key.key].some((text) => asString(text).toLowerCase().includes(query)),
     ),
   );
 
@@ -65,6 +67,14 @@
       setTimeout(() => (copied = ''), 1500);
     } catch (e) {
       ui.update((u) => ({ ...u, error: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+
+  async function togglePause(key: KeyRow) {
+    try {
+      await mutate('put', `/keys/${segment(key.id)}`, { isActive: !key.isActive });
+    } catch {
+      // mutate surfaces the failure through $ui.error
     }
   }
 
@@ -149,21 +159,42 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Nama</th><th>Key</th><th>Status</th><th>Aksi</th></tr>
+        <tr><th>Nama</th><th>Key</th><th>Status</th><th>Batas</th><th>Aksi</th></tr>
       </thead>
       <tbody>
         {#each keys as key (key.id)}
+          {@const state = keyState(key)}
+          {@const usage = meter(key.limitStatus)}
           <tr>
-            <td>{asString(key.name) || '—'}</td>
+            <td>
+              {asString(key.name) || '—'}
+              {#if key.note}<div class="hint">{key.note}</div>{/if}
+              {#if key.access_restricted}<div class="hint">{key.access_allow.length} model diizinkan</div>{/if}
+            </td>
             <td class="mono">{key.key}</td>
             <td>
-              <span class={key.isActive ? 'badge badge-live' : 'badge badge-off'}>
-                {key.isActive ? 'aktif' : 'nonaktif'}
-              </span>
+              <span class={state.ok ? 'badge badge-live' : 'badge badge-off'}>{state.label}</span>
+            </td>
+            <td class="key-limit">
+              {#if usage}
+                {usage.text}
+                <div class="quota-bar" role="progressbar" aria-label="Pemakaian" aria-valuenow={usage.percent}>
+                  <i class:low={usage.warn} class:empty={usage.full} style="width:{usage.percent}%"></i>
+                </div>
+              {/if}
+              {#if key.expiresAt}
+                <div class="hint">sampai {formatTs(Date.parse(key.expiresAt)).slice(0, 16)}</div>
+              {:else if !usage}
+                <span class="muted">Tanpa batas</span>
+              {/if}
             </td>
             <td>
               <button class="btn btn-small btn-ghost" onclick={() => copyStoredKey(key.id)}>
                 {copied === key.id ? 'Tersalin' : 'Salin'}
+              </button>
+              <button class="btn btn-small btn-ghost" onclick={() => (editing = key)}>Atur</button>
+              <button class="btn btn-small btn-ghost" onclick={() => togglePause(key)}>
+                {key.isActive ? 'Jeda' : 'Aktifkan'}
               </button>
               <button class="btn btn-small btn-danger" onclick={() => removeKey(key.id)}>Hapus</button>
             </td>
@@ -211,3 +242,7 @@
     </table>
   </div>
 </div>
+
+{#if editing}
+  <KeyEditor row={editing} onclose={() => (editing = null)} />
+{/if}

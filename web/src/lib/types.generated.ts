@@ -56,6 +56,25 @@ export interface ApiKey {
   isActive: boolean,
   access_restricted: boolean,
   access_allow: Array<string>,
+  note: string | null,
+  limit: KeyLimit | null,
+  /**
+ * ISO 8601; kosong berarti berlaku terus.
+ */
+expiresAt: string | null,
+}
+
+export type LimitKind = "usd" | "tokens";
+
+export type LimitReset = "never" | "daily" | "weekly" | "monthly";
+
+/**
+ * Satu batas pemakaian per periode untuk sebuah API key.
+ */
+export interface KeyLimit {
+  type: LimitKind,
+  value: number,
+  reset: LimitReset,
 }
 
 export interface Combo {
@@ -125,4 +144,31 @@ saved_tokens: number,
  * Dolar menurut harga API; taksiran untuk akun langganan.
  */
 cost: number,
+}
+
+export interface ProviderPreset {
+  id: string,
+  name: string,
+  alias: string,
+  category: string,
+  auth_type: string,
+  auth_modes: Array<string>,
+  base_url: string,
+  /**
+ * Alamat daftar model yang dijawab dengan API key; kosong kalau tidak ada.
+ */
+models_url: string,
+  service_kinds: Array<string>,
+  hidden: boolean,
+  has_free: boolean,
+  priority: number,
+}
+
+export interface ModelPreset {
+  id: string,
+  name: string,
+  /**
+ * Kosong untuk model chat.
+ */
+kind: string,
 }

@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
+  import { loadCatalog } from '../lib/catalog';
   import { saveSettings } from '../lib/stores';
-  import { app, fileSize, loadApp } from '../lib/app';
+  import { app, dataDate, fileSize, loadApp } from '../lib/app';
 
   let busy = $state('');
   let notice = $state('');
   let error = $state('');
 
   const update = $derived($app?.update);
+  const providerData = $derived($app?.providerData);
 
   onMount(loadApp);
 
@@ -29,6 +31,15 @@
     run('check', async () => {
       app.set(await api.post('/app/update/check'));
       return $app?.update.latest ? '' : 'Ini sudah versi terbaru.';
+    });
+
+  const checkData = () =>
+    run('data', async () => {
+      const before = providerData?.revision;
+      app.set(await api.post('/app/provider-data/check'));
+      if (providerData?.revision === before) return 'Data provider sudah yang terbaru.';
+      await loadCatalog();
+      return 'Data provider diperbarui.';
     });
 
   const install = (version: string) =>
@@ -104,7 +115,21 @@
   {#if notice}<p class="hint" role="status">{notice}</p>{/if}
   {#if error || (!busy && update?.error)}<p class="banner" role="alert">{error || update?.error}</p>{/if}
 
-  {#if update?.supported}
+  {#if providerData}
+    <div class="app-data">
+      <p class="hint">Data provider dan harga per {dataDate(providerData.revision)} ({providerData.source})</p>
+      {#if providerData.supported}
+        <button class="btn btn-ghost" onclick={checkData} disabled={busy !== ''}>
+          {busy === 'data' ? 'Memeriksa…' : 'Perbarui data'}
+        </button>
+      {/if}
+    </div>
+    {#if !busy && providerData.error && providerData.error !== error}
+      <p class="banner" role="alert">{providerData.error}</p>
+    {/if}
+  {/if}
+
+  {#if update?.supported || providerData?.supported}
     <label class="checkbox-row">
       <input
         type="checkbox"
@@ -112,7 +137,7 @@
         disabled={busy !== ''}
         onchange={(event) => setAutoCheck(event.currentTarget.checked)}
       />
-      <span>Periksa sekali sehari. Hanya memberi tahu, tidak memasang sendiri.</span>
+      <span>Periksa sekali sehari. Versi baru hanya diberitahukan; data provider langsung diperbarui.</span>
     </label>
   {/if}
   {#if $app && $app.autostart !== null}
@@ -130,6 +155,9 @@
 </div>
 
 <style>
+  .app-data { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+  .app-data .hint { margin: 0; }
+  .app-data .btn { flex: none; }
   .app-new { margin: 0 0 6px; font-weight: 600; }
   .app-notes { white-space: pre-line; max-height: 180px; overflow-y: auto; }
   .checkbox-row { display: flex; margin-top: 12px; }

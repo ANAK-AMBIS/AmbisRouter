@@ -1,3 +1,5 @@
+import { usableKey } from './keys';
+
 export type Json = any;
 
 export class ApiFailure extends Error {
@@ -10,11 +12,12 @@ export class ApiFailure extends Error {
   }
 }
 
-/** Server mengirim `{"error": "..."}`; tampilkan isinya, bukan JSON mentah. */
+/** `/api` mengirim `{"error": "..."}`, `/v1` mengirim `{"error": {"message": "..."}}`. */
 function errorMessage(text: string, status: number): string {
   try {
     const error = JSON.parse(text)?.error;
-    if (typeof error === 'string' && error) return error;
+    const message = typeof error === 'string' ? error : error?.message;
+    if (typeof message === 'string' && message) return message;
   } catch {
     // bukan JSON
   }
@@ -61,14 +64,14 @@ async function request(
   return text ? JSON.parse(text) : null;
 }
 
-/** API key aktif pertama, supaya Playground dan daftar model bisa memakai /v1. */
+/** API key yang masih bisa dipakai, supaya Playground dan daftar model bisa memakai /v1. */
 let gatewayKey: string | undefined;
 
 async function gateway(method: string, path: string, body?: unknown): Promise<Json> {
   const cached = gatewayKey !== undefined;
   if (!gatewayKey) {
     const keys = await request('GET', '/api/keys');
-    const active = Array.isArray(keys) ? keys.find((key) => key.isActive) : undefined;
+    const active = Array.isArray(keys) ? usableKey(keys) : undefined;
     if (active) {
       const id = encodeURIComponent(active.id);
       gatewayKey = (await request('GET', `/api/keys/${id}/reveal`)).key;
@@ -77,10 +80,12 @@ async function gateway(method: string, path: string, body?: unknown): Promise<Js
   try {
     return await request(method, `/${path}`, body, gatewayKey);
   } catch (e) {
-    if (!(e instanceof ApiFailure) || e.status !== 401) throw e;
+    const spent = e instanceof ApiFailure && e.body.includes('"quota_exceeded"');
+    if (!(e instanceof ApiFailure) || (e.status !== 401 && !spent)) throw e;
     gatewayKey = undefined;
-    // Kunci yang tersimpan mungkin sudah dihapus; coba sekali lagi dengan yang masih ada.
+    // Kunci yang tersimpan mungkin sudah dihapus atau habis batasnya; coba sekali lagi dengan yang masih ada.
     if (cached) return gateway(method, path, body);
+    if (spent) throw e;
     throw new ApiFailure('Buat API key dulu di menu Endpoint & Key.', 401, e.body);
   }
 }

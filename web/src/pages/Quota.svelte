@@ -2,7 +2,7 @@
   import ProviderLogo from '../components/ProviderLogo.svelte';
   import QuotaRows from '../components/QuotaRows.svelte';
   import { api } from '../lib/api';
-  import { PRESETS } from '../lib/catalog.generated';
+  import { catalog, presetOf } from '../lib/catalog';
   import type { QuotaAnswer } from '../lib/router';
   import { data, filtering } from '../lib/stores';
   import { segment } from '../lib/utils';
@@ -10,7 +10,7 @@
   let answers = $state<Record<string, QuotaAnswer>>({});
   let busy = $state(false);
 
-  const providerName = (id: string) => PRESETS.find((p) => p.id === id)?.name ?? id;
+  const providerName = (id: string) => presetOf($catalog, id)?.name ?? id;
   const accounts = $derived($data.connections.filter((c: any) => c.hasQuota && c.is_active) as any[]);
   const shown = $derived(
     accounts.filter((c) => `${c.provider} ${c.name ?? ''} ${c.email ?? ''}`.toLowerCase().includes($filtering)),

@@ -2,8 +2,9 @@
   import Dropdown from '../components/Dropdown.svelte';
   import Modal from '../components/Modal.svelte';
   import ProviderLogo from '../components/ProviderLogo.svelte';
-  import { visiblePresets, type ProviderPreset } from '../lib/catalog.generated';
+  import { catalog, visiblePresets } from '../lib/catalog';
   import { data, mutate, ui } from '../lib/stores';
+  import type { ProviderPreset } from '../lib/types.generated';
   import { segment } from '../lib/utils';
 
   let { onopen }: { onopen: (id: string) => void } = $props();
@@ -15,7 +16,7 @@
     { key: 'apikey', title: 'API Key', desc: 'Provider berbasis kunci API.', badge: 'badge-apikey', label: 'API key' },
   ];
 
-  const presets = $derived(visiblePresets().slice().sort((a, b) => a.name.localeCompare(b.name)));
+  const presets = $derived(visiblePresets($catalog).sort((a, b) => a.name.localeCompare(b.name)));
   // Provider dengan tombol "Login dengan OAuth" di halaman detailnya
   // (backend: src/oauth/codebuddy.rs dan login.rs).
   const oauthReady = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn', 'github', 'gemini-cli'];

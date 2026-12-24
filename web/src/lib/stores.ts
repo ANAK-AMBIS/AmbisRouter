@@ -1,5 +1,6 @@
 import { derived, get, writable } from 'svelte/store';
 import { api, onUnauthorized } from './api';
+import { catalog, emptyCatalog, loadCatalog } from './catalog';
 import type { ApiKey, Combo, Connection, Settings, UsageEvent } from './types.generated';
 
 export interface SessionState {
@@ -122,6 +123,8 @@ export async function loadAll(): Promise<void> {
       api.get('/settings'),
       api.get('/usage'),
       api.get('/usage/stats?period=all'),
+      // Besar dan jarang berubah, jadi tidak ikut dimuat ulang setelah setiap perubahan.
+      get(catalog) === emptyCatalog ? loadCatalog() : null,
     ]);
     data.set({
       connections: Array.isArray(connections) ? connections : [],

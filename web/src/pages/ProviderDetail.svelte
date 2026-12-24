@@ -4,17 +4,36 @@
   import ProviderLogo from '../components/ProviderLogo.svelte';
   import QuotaRows from '../components/QuotaRows.svelte';
   import { api } from '../lib/api';
-  import { modelsFor, visiblePresets } from '../lib/catalog.generated';
+  import { catalog, loadCatalog, modelsFor, presetOf, syncedAt } from '../lib/catalog';
   import { accountStatus, accountStrategy, withProxyPool, type QuotaAnswer } from '../lib/router';
   import { data, loadAll, mutate, saveSettings } from '../lib/stores';
   import { asString, maskKey, segment } from '../lib/utils';
 
   let { providerId, onback }: { providerId: string; onback: () => void } = $props();
 
-  const preset = $derived(visiblePresets().find((p) => p.id === providerId || p.alias === providerId));
+  const preset = $derived(presetOf($catalog, providerId));
   const displayName = $derived(preset?.name ?? providerId);
   const rows = $derived($data.connections.filter((c) => c.provider === providerId) as any[]);
-  const models = $derived(modelsFor(providerId));
+  const models = $derived(modelsFor($catalog, providerId));
+  const synced = $derived(syncedAt($catalog, providerId));
+  // Daftar langsung hanya bisa diminta dengan API key.
+  const canSync = $derived(rows.some((c) => c.is_active && c.data?.apiKey));
+  let syncing = $state(false);
+  let syncError = $state('');
+
+  async function syncModels() {
+    syncing = true;
+    syncError = '';
+    try {
+      await api.post('/models/catalog-sync', { provider: rows[0].provider });
+      await loadCatalog();
+    } catch (cause) {
+      syncError = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      syncing = false;
+    }
+  }
+
   // Server mengenali provider lewat id-nya, bukan alias halaman ini.
   const strategyKey = $derived(preset?.id ?? providerId);
   const strategy = $derived(accountStrategy($data.settings ?? {}, strategyKey));
@@ -261,13 +280,22 @@
     <div class="section-head">
       <div>
         <h3 class="section-title">Available Models</h3>
-        <p class="section-sub">{models.length} model dari katalog 9router.</p>
+        <p class="section-sub">
+          {models.length} model
+          {synced ? `langsung dari provider, ${new Date(synced).toLocaleString('id-ID')}` : 'dari katalog bawaan'}.
+        </p>
       </div>
+      {#if canSync}
+        <button class="btn btn-ghost" onclick={syncModels} disabled={syncing}>
+          {syncing ? 'Mengambil…' : 'Ambil daftar terbaru'}
+        </button>
+      {/if}
     </div>
+    {#if syncError}<p class="banner" role="alert">{syncError}</p>{/if}
     {#if models.length === 0}
       <div class="empty-state">
         <div class="empty-shape"></div>
-        <p>Tidak ada model statis untuk provider ini.</p>
+        <p>Katalog bawaan belum punya model untuk provider ini.</p>
       </div>
     {:else}
       <div class="model-grid">

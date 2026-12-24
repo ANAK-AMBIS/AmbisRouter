@@ -829,6 +829,9 @@ td .row-actions { flex-wrap: nowrap; align-items: center; }
 .quota-bar i { display: block; height: 100%; border-radius: inherit; background: var(--success); }
 .quota-bar i.low { background: var(--warning); }
 .quota-bar i.empty { background: var(--danger); }
+.key-limit { min-width: 170px; font-size: 12px; }
+.key-model { display: flex; gap: 8px; }
+.key-model input { flex: 1; min-width: 0; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
