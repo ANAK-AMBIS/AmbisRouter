@@ -26,6 +26,8 @@ export interface UsageTotals {
   averageLatencyMs: number;
   totalPromptTokens: number;
   totalCompletionTokens: number;
+  totalSavedTokens: number;
+  totalCost: number;
 }
 
 const noUsage: UsageTotals = {
@@ -34,6 +36,8 @@ const noUsage: UsageTotals = {
   averageLatencyMs: 0,
   totalPromptTokens: 0,
   totalCompletionTokens: 0,
+  totalSavedTokens: 0,
+  totalCost: 0,
 };
 
 export interface UiState {

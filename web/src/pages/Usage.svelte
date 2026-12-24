@@ -83,6 +83,8 @@
   <StatCard label="Error" value={`${errorCount}`} foot={`${errorRate}% · status ≥ 400`} />
   <StatCard label="Avg latency" value={`${avgLatency} ms`} foot="rata-rata per request" />
   <StatCard label="Tokens" value={String(tokens)} foot="prompt + completion" />
+  <StatCard label="Taksiran biaya" value={`$${totals.totalCost.toFixed(2)}`} foot="menurut harga API; akun langganan tidak ditagih segini" />
+  <StatCard label="Token dihemat" value={String(totals.totalSavedTokens)} foot="taksiran dari penghemat token" />
 </div>
 
 <UsageGraph {events} />

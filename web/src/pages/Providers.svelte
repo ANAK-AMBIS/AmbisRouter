@@ -16,8 +16,8 @@
 
   const presets = $derived(visiblePresets().slice().sort((a, b) => a.name.localeCompare(b.name)));
   // Provider dengan tombol "Login dengan OAuth" di halaman detailnya
-  // (backend: src/oauth/codebuddy.rs).
-  const oauthReady = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn'];
+  // (backend: src/oauth/codebuddy.rs dan login.rs).
+  const oauthReady = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn', 'github', 'gemini-cli'];
   const options = $derived(
     categories.flatMap((cat) =>
       presets

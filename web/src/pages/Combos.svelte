@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Dropdown from '../components/Dropdown.svelte';
-  import { data, mutate, ui } from '../lib/stores';
+  import { comboStrategies, comboStrategy, withComboStrategy } from '../lib/router';
+  import { data, mutate, saveSettings, ui } from '../lib/stores';
   import { api } from '../lib/api';
   import { segment } from '../lib/utils';
 
@@ -10,6 +11,10 @@
   let name = $state('');
   let kind = $state('');
   let modelsText = $state('');
+  let oldName = $state('');
+  let strategy = $state('fallback');
+  /** Fusion: penulis jawaban akhir. Smart: model yang memilih. */
+  let helper = $state('');
   let saving = $state(false);
   let available = $state<{ id: string; provider: string }[]>([]);
   let pickerError = $state('');
@@ -75,14 +80,21 @@
   function openCreate() {
     editingId = null;
     name = '';
+    oldName = '';
     kind = '';
     modelsText = '';
+    strategy = 'fallback';
+    helper = '';
     formOpen = true;
   }
 
   function openEdit(c: any) {
     editingId = c.id;
     name = c.name;
+    oldName = c.name;
+    strategy = comboStrategy($data.settings ?? {}, c.name);
+    const own = $data.settings?.comboStrategies?.[c.name] ?? {};
+    helper = String((strategy === 'smart' ? own.routerModel : own.judgeModel) ?? '');
     kind = c.kind ?? 'llm';
     modelsText = (c.models ?? []).join(', ');
     formOpen = true;
@@ -103,14 +115,14 @@
 
     saving = true;
     try {
-      if (editingId) {
-        await mutate('del', `/combos/${segment(editingId)}`, {});
-      }
-      await mutate('post', '/combos', {
-        ...(editingId ? { id: editingId } : {}),
-        name: title,
-        kind: kind.trim(),
-        models,
+      const combo = { name: title, kind: kind.trim(), models };
+      if (editingId) await mutate('put', `/combos/${segment(editingId)}`, combo);
+      else await mutate('post', '/combos', combo);
+      const patch: Record<string, unknown> = { fallbackStrategy: strategy };
+      if (strategy === 'fusion') patch.judgeModel = helper.trim();
+      if (strategy === 'smart') patch.routerModel = helper.trim();
+      await saveSettings({
+        comboStrategies: withComboStrategy($data.settings ?? {}, oldName || title, title, patch),
       });
       closeForm();
       editingId = null;
@@ -173,6 +185,19 @@
   <form class="card form-card" class:hidden={!formOpen} onsubmit={submit}>
     <label class="field"><span>Nama</span><input placeholder="cursor-default" bind:value={name} /></label>
     <label class="field"><span>Kind</span><input placeholder="llm" bind:value={kind} /></label>
+    <label class="field">
+      <span>Cara kerja</span>
+      <select bind:value={strategy}>
+        {#each comboStrategies as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+      </select>
+      <span class="hint">{comboStrategies.find((s) => s.value === strategy)?.desc}</span>
+    </label>
+    {#if strategy === 'fusion' || strategy === 'smart'}
+      <label class="field">
+        <span>{strategy === 'fusion' ? 'Model perangkum' : 'Model pemilih'}</span>
+        <input placeholder="kosong = model pertama" bind:value={helper} />
+      </label>
+    {/if}
     <label class="field field-wide">
       <span>Models (pisah koma)</span>
       <div class="combo-picker">
@@ -205,7 +230,6 @@
 
   <div class="combo-toolbar">
     <span class="muted">{saving ? 'menyimpan…' : `${$data.combos.length} combo tersimpan`}</span>
-    <span class="badge badge-cookie">fallback — urutan penting</span>
   </div>
 
   {#if saving}<div class="status">menyimpan…</div>{/if}
@@ -216,7 +240,9 @@
         <div class="combo-head">
           <div>
             <div class="combo-name">{c.name}</div>
-            <div class="combo-kind">{c.kind ?? 'llm'}</div>
+            <div class="combo-kind">
+              {c.kind || 'llm'} · {comboStrategies.find((s) => s.value === comboStrategy($data.settings ?? {}, c.name))?.label}
+            </div>
           </div>
           <div class="combo-actions">
             <button class="btn-icon" title="Naik" aria-label="Naik" disabled={saving} onclick={() => move(c.id, -1)}>↑</button>

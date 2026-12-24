@@ -121,4 +121,8 @@ cached_tokens: number,
  * Taksiran token input yang dihemat Token Saver untuk request ini (0 bila mati).
  */
 saved_tokens: number,
+  /**
+ * Dolar menurut harga API; taksiran untuk akun langganan.
+ */
+cost: number,
 }

@@ -3,6 +3,7 @@
   import DataTable from '../components/DataTable.svelte';
   import { api } from '../lib/api';
   import { modelsFor, visiblePresets } from '../lib/catalog.generated';
+  import { accountStatus, accountStrategy } from '../lib/router';
   import { data, loadAll, mutate, saveSettings } from '../lib/stores';
   import { asString, maskKey, segment } from '../lib/utils';
 
@@ -14,12 +15,14 @@
   const useLogo = $derived(providerId !== 'runcrate' && providerId !== 'nace');
   const rows = $derived($data.connections.filter((c) => c.provider === providerId));
   const models = $derived(modelsFor(providerId));
-  const roundRobin = $derived(asString($data.settings?.comboStrategy) === 'round_robin');
-  const sticky = $derived(Number($data.settings?.comboStickyRoundRobinLimit ?? 1) || 1);
+  // Server mengenali provider lewat id-nya, bukan alias halaman ini.
+  const strategyKey = $derived(preset?.id ?? providerId);
+  const strategy = $derived(accountStrategy($data.settings ?? {}, strategyKey));
 
-  // Provider yang punya flow OAuth "browser state polling" di backend
-  // (src/oauth/codebuddy.rs): CodeBuddy CN/intl dan WorkBuddy.
-  const oauthIds = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn'];
+  // Login yang selesai dengan bertanya berkala ke server
+  // (src/oauth/codebuddy.rs dan src/oauth/login.rs).
+  const oauthIds = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn', 'github', 'gemini-cli'];
+  const quotaIds = ['claude', 'codex', 'github', 'kiro', 'gemini-cli', 'codebuddy-cn', 'glm', 'glm-cn'];
   // Halaman ini bisa dibuka lewat id (`codebuddy-intl`) atau alias (`cbai`);
   // backend menerima keduanya, jadi kirim apa adanya asal dikenali.
   const oauthKey = $derived(
@@ -32,6 +35,7 @@
   let oauthState = $state<'idle' | 'waiting' | 'done' | 'error'>('idle');
   let oauthMessage = $state('');
   let oauthUrl = $state('');
+  let oauthCode = $state('');
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function startOAuth() {
@@ -39,11 +43,13 @@
     oauthState = 'waiting';
     oauthMessage = 'Meminta kode login…';
     oauthUrl = '';
+    oauthCode = '';
     try {
       const res = await api.get(`/oauth/${oauthKey}/device-code`);
       const state = asString(res?.state ?? res?.device_code);
       oauthUrl = asString(res?.authUrl ?? res?.verification_uri);
       if (!state || !oauthUrl) throw new Error('respons OAuth tidak lengkap');
+      oauthCode = asString(res?.user_code);
       // Buka tab login; user menyelesaikan login di sana.
       window.open(oauthUrl, '_blank', 'noopener');
       oauthMessage = 'Menunggu login di browser…';
@@ -56,8 +62,8 @@
 
   function schedulePoll(key: string, state: string, attempt: number) {
     if (pollTimer) clearTimeout(pollTimer);
-    // ~5s per percobaan, dibatasi 5 menit supaya tidak menggantung selamanya.
-    if (attempt > 60) {
+    // ~5s per percobaan, dibatasi 10 menit supaya tidak menggantung selamanya.
+    if (attempt > 120) {
       oauthState = 'error';
       oauthMessage = 'Waktu habis. Coba lagi.';
       return;
@@ -94,7 +100,7 @@
     { key: 'name', label: 'Nama', format: (c: any) => asString(c.name) || displayName },
     { key: 'apiKey', label: 'API Key', mono: true, format: (c: any) => maskKey(asString(c.data?.apiKey)) },
     { key: 'baseUrl', label: 'Base URL', mono: true, format: (c: any) => asString(c.data?.baseUrl) || '—' },
-    { key: 'status', label: 'Status', format: (c: any) => (c.is_active ? 'Aktif' : 'Nonaktif') },
+    { key: 'status', label: 'Status', format: accountStatus },
   ];
 
   async function toggle(c: any) {
@@ -113,21 +119,43 @@
     }
   }
 
-  async function setStrategy(event: Event) {
-    const checked = (event.currentTarget as HTMLInputElement).checked;
+  async function saveStrategy(patch: Record<string, unknown>) {
+    const all = $data.settings?.providerStrategies ?? {};
     try {
-      await saveSettings({ comboStrategy: checked ? 'round_robin' : '' });
+      await saveSettings({ providerStrategies: { ...all, [strategyKey]: { ...all[strategyKey], ...patch } } });
     } catch {
       // mutate inside saveSettings already sets ui.error
     }
   }
 
-  async function setSticky(event: Event) {
-    const n = Math.max(1, Number((event.currentTarget as HTMLInputElement).value) || 1);
+  const setStrategy = (event: Event) =>
+    saveStrategy({
+      fallbackStrategy: (event.currentTarget as HTMLInputElement).checked ? 'round-robin' : 'fill-first',
+    });
+
+  const setSticky = (event: Event) =>
+    saveStrategy({
+      stickyRoundRobinLimit: Math.max(1, Number((event.currentTarget as HTMLInputElement).value) || 1),
+    });
+
+  interface Quota {
+    used: number;
+    total: number;
+    remaining: number;
+    resetAt: string | null;
+    unlimited: boolean;
+  }
+  let quotaName = $state('');
+  let quota = $state<{ plan?: string; message?: string; quotas: Record<string, Quota> } | null>(null);
+  const amount = (n: number) => String(Math.round(n * 100) / 100);
+
+  async function checkQuota(c: any) {
+    quotaName = asString(c.name) || asString(c.email) || displayName;
+    quota = { message: 'Bertanya ke provider…', quotas: {} };
     try {
-      await saveSettings({ comboStickyRoundRobinLimit: n });
-    } catch {
-      // mutate inside saveSettings already sets ui.error
+      quota = await api.get(`/usage/${segment(c.id)}`);
+    } catch (e) {
+      quota = { message: e instanceof Error ? e.message : 'Kuota gagal diperiksa.', quotas: {} };
     }
   }
 </script>
@@ -157,22 +185,49 @@
     </div>
     <DataTable columns={columns} rows={rows} empty="Belum ada koneksi untuk provider ini.">
       {#snippet actions(c)}
-        <button class="btn btn-small btn-ghost" onclick={() => toggle(c)}>Toggle</button>
+        {#if quotaIds.includes(strategyKey)}
+          <button class="btn btn-small btn-ghost" onclick={() => checkQuota(c)}>Kuota</button>
+        {/if}
+        <button class="btn btn-small btn-ghost" onclick={() => toggle(c)}>
+          {c.is_active ? 'Matikan' : 'Aktifkan'}
+        </button>
         <button class="btn btn-small btn-danger" onclick={() => remove(c)}>Hapus</button>
       {/snippet}
     </DataTable>
+    {#if quota}
+      <p class="section-sub">
+        <strong>Kuota {quotaName}</strong>{quota.plan ? ` · ${quota.plan}` : ''}{quota.message ? ` · ${quota.message}` : ''}
+      </p>
+      {#if Object.keys(quota.quotas).length}
+        <DataTable
+          columns={[
+            { key: 'name', label: 'Kuota' },
+            { key: 'used', label: 'Terpakai' },
+            { key: 'remaining', label: 'Sisa' },
+            { key: 'reset', label: 'Terisi lagi' },
+          ]}
+          rows={Object.entries(quota.quotas).map(([name, q]) => ({
+            id: name,
+            name,
+            used: q.unlimited ? '–' : `${amount(q.used)} / ${amount(q.total)}`,
+            remaining: q.unlimited ? 'tanpa batas' : amount(q.remaining),
+            reset: q.resetAt ? new Date(q.resetAt).toLocaleString('id-ID') : '–',
+          }))}
+        />
+      {/if}
+    {/if}
   </section>
 
   <section class="card section-card detail-card">
     <div class="section-head"><h3 class="section-title">Round Robin</h3></div>
     <div class="form-grid">
       <label class="field checkbox-row">
-        <input type="checkbox" checked={roundRobin} onchange={setStrategy} />
-        <span>Aktifkan round robin untuk provider ini</span>
+        <input type="checkbox" checked={strategy.roundRobin} onchange={setStrategy} />
+        <span>Gilir akun provider ini. Kalau mati, akun pertama dipakai sampai gagal.</span>
       </label>
       <label class="field">
-        <span>Sticky:</span>
-        <input type="number" min="1" value={sticky} onchange={setSticky} />
+        <span>Request per akun sebelum berganti</span>
+        <input type="number" min="1" value={strategy.sticky} onchange={setSticky} />
       </label>
     </div>
   </section>
@@ -184,6 +239,7 @@
           <h3 class="section-title">Login OAuth</h3>
           <p class="section-sub">
             Buka halaman login {displayName} di browser, lalu koneksi tersimpan otomatis.
+            Provider bisa membatasi akun langganan yang dipakai lewat router; periksa ketentuannya dulu.
           </p>
         </div>
         <button class="btn btn-primary" onclick={startOAuth} disabled={oauthState === 'waiting'}>
@@ -193,6 +249,9 @@
       {#if oauthMessage}
         <p class="section-sub" class:oauth-error={oauthState === 'error'}>
           {oauthMessage}
+          {#if oauthState === 'waiting' && oauthCode}
+            Masukkan kode <strong class="mono">{oauthCode}</strong> di halaman itu.
+          {/if}
           {#if oauthState === 'waiting' && oauthUrl}
             · <a href={oauthUrl} target="_blank" rel="noopener">buka ulang halaman login</a>
           {/if}

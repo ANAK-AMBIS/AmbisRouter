@@ -68,7 +68,7 @@
     window.addEventListener('hashchange', applyHash);
     void (async () => {
       await checkAuth();
-      if (!$session.requireLogin) await loadAll();
+      if (!needsLogin) await loadAll();
     })();
     return () => {
       off();
