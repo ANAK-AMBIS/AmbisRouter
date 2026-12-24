@@ -24,6 +24,7 @@ use crate::transport::IncrementalUtf8;
 use crate::wire::Format;
 
 mod helpers;
+pub mod kiro;
 mod responses;
 pub mod usage;
 

@@ -19,8 +19,9 @@ use crate::wire::Format;
 
 /// `DEFAULT_MAX_TOKENS` (`config/runtimeConfig.js`).
 const DEFAULT_MAX_TOKENS: i64 = 64000;
-/// `COMMAND_CODE_WORKING_DIR` (`shared/commandCodeHeaders.js`).
-const COMMAND_CODE_WORKING_DIR: &str = "C:\\Users\\Jeremi\\Documents\\AmbisRouter";
+/// 9router mengirim folder kerjanya sendiri; di sini nama netral, supaya nama pengguna dan
+/// folder di komputer ini tidak ikut terkirim.
+const COMMAND_CODE_WORKING_DIR: &str = "/workspace";
 
 /// `flattenText`: null → "", string apa adanya, array bagian teks digabung "\n",
 /// selain itu `String(content)` (serialisasi JSON).
@@ -301,7 +302,7 @@ fn convert_tools(tools: &Value) -> Option<Vec<Value>> {
 /// id sesi klien → uuid v4-lookalike deterministik dari sha256; kosong →
 /// `randomUUID()` acak di referensi → string kosong di sini (ponytail: executor
 /// mengisi uuid acak; translator murni tidak boleh nondeterministik).
-fn to_command_code_session_uuid(session_id: Option<&str>) -> String {
+pub(crate) fn to_command_code_session_uuid(session_id: Option<&str>) -> String {
     let Some(session_id) = session_id.filter(|s| !s.is_empty()) else {
         return String::new();
     };
@@ -650,9 +651,8 @@ impl Pair for OpenaiToCommandcode {
         // translateRequest: captureThinking pada body ASLI, translasi, lalu
         // applyThinking("commandcode") menulis params.reasoning_effort.
         let intent = super::openai_claude::capture_thinking(ctx.body);
-        // ponytail: credentials/date/platform tidak ada di RequestContext — nilai
-        // deterministik dari fixture golden dipakai (sessionId sesi klien fixture,
-        // tanggal 2026-12-02, win32). Naikkan ke nilai asli saat Fase 3 wire.
+        // Id percakapan, tanggal, dan platform di sini nilai fixture golden;
+        // `chat_core::endpoint` menggantinya dengan yang asli sebelum dikirim.
         let mut body = openai_to_commandcode_request_with(
             ctx.model,
             ctx.body,

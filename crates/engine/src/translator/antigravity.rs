@@ -394,7 +394,7 @@ fn derive_session_id(seed: &str) -> String {
 
 /// `toNumericSessionId` (utils/sessionManager.js): id numerik diteruskan, selain itu
 /// sha256 → int64 bertanda positif dengan prefiks "-".
-fn to_numeric_session_id(session_id: Option<&str>) -> Option<String> {
+pub(crate) fn to_numeric_session_id(session_id: Option<&str>) -> Option<String> {
     use sha2::Digest;
     let v = session_id?.trim();
     if v.is_empty() || v.len() > 256 {

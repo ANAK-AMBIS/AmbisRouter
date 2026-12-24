@@ -181,8 +181,15 @@ fn commandcode_text_only(model: &str) -> bool {
 
 /// `getCapabilitiesForModel(provider, model)`: baris provider → baris model → pola → default.
 pub fn get_capabilities_for_model(provider: &str, model: &str) -> Capabilities {
+    let mut caps = known_capabilities(provider, model).unwrap_or(DEFAULT_CAPABILITIES);
+    caps.vision = caps.vision || (!model.is_empty() && looks_like_vision_model(model));
+    caps
+}
+
+/// `None` = model tidak ada di tabel mana pun, jadi kemampuannya tidak diketahui.
+pub fn known_capabilities(provider: &str, model: &str) -> Option<Capabilities> {
     if model.is_empty() {
-        return DEFAULT_CAPABILITIES;
+        return None;
     }
     let tables = tables();
     let base = model.rsplit('/').next().unwrap_or(model);
@@ -190,10 +197,10 @@ pub fn get_capabilities_for_model(provider: &str, model: &str) -> Capabilities {
 
     let provider_rows = tables.providers.get(if commandcode { "commandcode" } else { provider });
     if let Some(row) = provider_rows.and_then(|rows| rows.get(model).or_else(|| rows.get(base))) {
-        return row.resolve();
+        return Some(row.resolve());
     }
     if commandcode {
-        return Capabilities {
+        return Some(Capabilities {
             vision: !commandcode_text_only(model),
             reasoning: true,
             thinking_format: Some("commandcode"),
@@ -201,24 +208,20 @@ pub fn get_capabilities_for_model(provider: &str, model: &str) -> Capabilities {
             context_window: 1_000_000,
             max_output: 384_000,
             ..DEFAULT_CAPABILITIES
-        };
+        });
     }
 
-    let mut caps = tables
-        .models
-        .get(base)
-        .or_else(|| tables.models.get(model))
-        .or_else(|| {
-            tables
-                .patterns
-                .iter()
-                .find(|row| match_pattern(&row.pattern, base) || match_pattern(&row.pattern, model))
-                .map(|row| &row.caps)
-        })
-        .map(Row::resolve)
-        .unwrap_or(DEFAULT_CAPABILITIES);
-    caps.vision = caps.vision || looks_like_vision_model(model);
-    caps
+    let row = tables.models.get(base).or_else(|| tables.models.get(model)).or_else(|| {
+        let mut patterns = tables.patterns.iter();
+        patterns
+            .find(|row| match_pattern(&row.pattern, base) || match_pattern(&row.pattern, model))
+            .map(|row| &row.caps)
+    });
+    row.map(|row| {
+        let mut caps = row.resolve();
+        caps.vision = caps.vision || looks_like_vision_model(model);
+        caps
+    })
 }
 
 /// `/(?:^|\/)gpt-(?:5\.6|6)(?:[.-]|$)/i`.

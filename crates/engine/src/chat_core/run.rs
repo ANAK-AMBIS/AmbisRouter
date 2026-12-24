@@ -20,6 +20,7 @@ use super::non_streaming::{canonical_to_chat_usage, openai_completion_to_client,
 use super::response_translate::{convert_claude_stream_to_json, convert_responses_stream_to_json};
 use super::sse_to_json::parse_sse_to_openai_response;
 use crate::executor::base::{resolve_retry_entry, DEFAULT_RETRY_CONFIG};
+use crate::fallback::retry_after_in_body;
 use crate::stream::{
     canonicalize_usage, extract_usage, has_valid_usage, restore_tool_names, upstream_error, usage,
     SSEStream, StreamMode, StreamOptions,
@@ -255,12 +256,14 @@ fn estimated_usage(body: &Value, output_len: usize) -> Value {
 
 /// Kirim sampai header jawaban diterima. Status 4xx/5xx menjadi [`ChatError`].
 async fn send(prepared: &Prepared, req: &ChatRequest<'_>) -> Result<UpstreamStream, ChatError> {
-    let request = FetchRequest {
+    let mut request = FetchRequest {
         url: prepared.url.clone(),
         method: "POST".into(),
         headers: prepared.headers.clone(),
         body: Some(prepared.body.to_string()),
+        kiro_model: prepared.kiro_model.clone(),
     };
+    let mut others = prepared.others.iter();
     let wait = env_ms("STREAM_FIRST_CHUNK_TIMEOUT_MS", 200_000);
     let wait = if prepared.stream { wait } else { env_ms("STREAM_STALL_TIMEOUT_MS", 360_000) };
     let client = ReqwestClient::new();
@@ -276,6 +279,12 @@ async fn send(prepared: &Prepared, req: &ChatRequest<'_>) -> Result<UpstreamStre
             Ok(Err(error)) => ChatError::new(502, format!("Provider tidak bisa dihubungi: {error}")),
             Err(_) => ChatError::new(504, format!("Provider tidak menjawab dalam {} detik", wait.as_secs())),
         };
+        if matches!(error.status, 401 | 403 | 404 | 500..=599) {
+            if let Some((url, headers)) = others.next() {
+                (request.url, request.headers) = (url.clone(), headers.clone());
+                continue;
+            }
+        }
         let (attempts, delay) = retry_rule(prepared.retry.as_ref(), error.status);
         if !req.retry || attempt >= attempts {
             return Err(error);
@@ -299,19 +308,29 @@ fn retry_rule(provider: Option<&Value>, status: u16) -> (usize, Duration) {
 /// `parseUpstreamError` dari `utils/error.js`.
 async fn read_error(upstream: UpstreamStream) -> ChatError {
     let status = upstream.status;
-    let retry_after = header(&upstream.headers, "retry-after").map(str::to_string);
+    let mut retry_after = header(&upstream.headers, "retry-after").map(str::to_string);
     let text = read_all(upstream, String::new(), Duration::from_secs(10)).await.unwrap_or_default();
-    let message = match serde_json::from_str::<Value>(&text) {
-        Ok(json) => [json.pointer("/error/message"), json.get("message"), json.get("error")]
+    let json = serde_json::from_str::<Value>(&text).ok();
+    if retry_after.is_none() {
+        retry_after = json.as_ref().and_then(retry_after_in_body);
+    }
+    // CodeBuddy memakai pesan yang sama untuk akun yang dibatasi dan request yang ditolak.
+    let restricted = json.as_ref().is_some_and(|json| {
+        [&json["code"], &json["error"]["code"]].iter().any(|c| **c == 11140 || **c == "11140")
+    });
+    let message = match json {
+        Some(json) => [json.pointer("/error/message"), json.get("message"), json.get("error")]
             .into_iter()
             .flatten()
             .find(|v| !v.is_null())
             .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
             .unwrap_or(text),
-        Err(_) => text,
+        None => text,
     };
     let message = message.trim();
-    let message = if message.is_empty() {
+    let message = if restricted {
+        format!("account restricted (11140): {message}")
+    } else if message.is_empty() {
         format!("Provider menjawab dengan status {status}")
     } else {
         message.chars().take(2000).collect()

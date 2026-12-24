@@ -85,7 +85,7 @@
       "threadId": "e9ac0536-9807-49f1-8531-11f4e5f720ba",
       "memory": "",
       "config": {
-        "workingDir": "C:\\Users\\Jeremi\\Documents\\AmbisRouter",
+        "workingDir": "/workspace",
         "date": "2026-12-02",
         "environment": "win32",
         "structure": [],

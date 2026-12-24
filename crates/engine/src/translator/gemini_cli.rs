@@ -24,11 +24,8 @@ impl Pair for OpenaiToGeminiCli {
         // (envelope tidak membawa reasoning_effort), baru applyThinking di envelope.
         let intent = capture_thinking(ctx.body);
         let gemini_cli = openai_to_gemini_cli_request(ctx.model, ctx.body);
-        // ponytail: credentials tidak ada di RequestContext — projectId/sessionId
-        // di-stub deterministik dari nilai fixture (sessionId lewat passthrough
-        // `toNumericSessionId`, bukan fallback `generateSessionId()` acak — jalur
-        // fallback antigravity memakai penghitung global, tidak aman lintas test).
-        // Naikkan ke credentials asli saat Fase 3 wire.
+        // projectId, sessionId, dan requestId di sini nilai fixture golden;
+        // `chat_core::endpoint` menggantinya dengan yang asli sebelum dikirim.
         let mut envelope = wrap_in_cloud_code_envelope_gemini_cli(
             ctx.model,
             gemini_cli,

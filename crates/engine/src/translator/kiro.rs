@@ -566,7 +566,7 @@ fn finish_conversion(
 // 2. Payload builder bersama (openai & claude → kiro)
 // ---------------------------------------------------------------------------
 
-fn profile_arn(credentials: &Value) -> Option<String> {
+pub(crate) fn profile_arn(credentials: &Value) -> Option<String> {
     let specific = credentials.get("providerSpecificData");
     let auth_method = specific
         .and_then(|s| s.get("authMethod"))

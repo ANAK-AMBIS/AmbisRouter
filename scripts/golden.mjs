@@ -325,6 +325,8 @@ const REQUEST_CASES = [
 function clean(body) {
   const serialized = JSON.stringify(body, (key, value) => {
     if (key === "_toolNameMap" || key === "conversationId" || key === "_clientSessionId") return undefined;
+    // Folder kerja mesin yang menjalankan skrip ini, bukan bagian dari kontrak.
+    if (key === "workingDir") return "/workspace";
     return value;
   }).replace(/Current time is [^"\\]+/g, "Current time is <TS>");
   return JSON.parse(serialized);

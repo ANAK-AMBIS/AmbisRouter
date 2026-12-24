@@ -256,7 +256,7 @@ async fn upstream_stream_decodes_and_bounds_channel() {
         .take(40)
         .map(|b| Ok::<_, reqwest::Error>(Bytes::from(vec![*b])))
         .collect();
-    let s = UpstreamStream::new(200, vec![], stream::iter(chunks));
+    let s = UpstreamStream::new(200, vec![], Decoder::Text(IncrementalUtf8::new()), stream::iter(chunks));
     assert_eq!(s.status, 200);
     let text: String = futures_util::StreamExt::filter_map(s, |r| async move { r.ok() })
         .fold(String::new(), |mut acc, t| async move {

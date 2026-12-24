@@ -234,6 +234,9 @@ pub struct UsageEvent {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub saved_tokens: u64,
+    /// Dolar menurut harga API; taksiran untuk akun langganan.
+    #[serde(default)]
+    pub cost: f64,
 }
 
 #[cfg(all(test, feature = "ts"))]

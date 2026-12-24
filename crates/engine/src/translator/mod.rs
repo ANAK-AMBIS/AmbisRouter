@@ -11,13 +11,13 @@ use serde_json::Value;
 
 use crate::wire::Format;
 
-mod antigravity;
-mod commandcode;
+pub(crate) mod antigravity;
+pub(crate) mod commandcode;
 mod gemini_cli;
 // pub: test emas `tests/golden_translator_kiro.rs` memakai state/helper kiro→claude langsung.
 pub mod kiro;
 mod kiro_conversation;
-mod kiro_constants;
+pub mod kiro_constants;
 pub mod kiro_session;
 mod ollama;
 // pub: test emas `tests/golden_translator_gemini.rs` memakai frame-helper langsung.

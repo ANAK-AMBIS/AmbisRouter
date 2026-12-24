@@ -15,10 +15,15 @@ use crate::executor::{
 };
 use crate::executor_specialized::credentials::{Credentials as SpecialCredentials, ProviderSpecificData};
 use crate::executor_specialized::{
-    azure, bedrock, codex, commandcode, gemini_cli, github, iflow, ollama_local, vertex, ProviderConfig,
+    azure, bedrock, codex, commandcode, gemini_cli, github, iflow, kiro, ollama_local, vertex, ProviderConfig,
 };
+use crate::modality::strip_unreadable;
 use crate::registry::{Provider, Registry};
 use crate::stream::now_unix_ms;
+use crate::translator::kiro::profile_arn;
+use crate::translator::antigravity::to_numeric_session_id;
+use crate::translator::commandcode::to_command_code_session_uuid;
+use crate::translator::kiro_session::extract_client_session_id;
 use crate::translator::openai_claude::{apply_thinking, normalize_claude_passthrough, strip_thinking_suffix};
 use crate::translator::{RequestContext, TranslatedRequest};
 use crate::wire::Format;
@@ -27,12 +32,12 @@ use crate::wire::Format;
 /// belum ada di versi Rust.
 const UNSUPPORTED: &[&str] = &[
     "antigravity", "bedrock-xai", "chatgpt-web", "cursor", "deepseek-web", "gemini-web", "grok-web",
-    "kiro", "mimo-free", "muse-web", "opencode", "perplexity-web", "qoder", "qoder-cn", "uc-web",
+    "mimo-free", "muse-web", "opencode", "perplexity-web", "qoder", "qoder-cn", "uc-web",
     "veoaifree-web", "zed",
 ];
 
 const SPECIAL: &[&str] = &[
-    "azure", "bedrock", "codex", "commandcode", "gemini-cli", "github", "iflow", "ollama-local",
+    "azure", "bedrock", "codex", "commandcode", "gemini-cli", "github", "iflow", "kiro", "ollama-local",
     "vertex", "vertex-partner",
 ];
 
@@ -43,7 +48,11 @@ pub(super) struct Prepared {
     pub target: Format,
     pub url: String,
     pub headers: Vec<(String, String)>,
+    /// Alamat dan header lain untuk layanan yang sama, dicoba bila yang pertama menolak.
+    pub others: Vec<(String, Vec<(String, String)>)>,
     pub body: Value,
+    /// Jawaban berbingkai biner Kiro, untuk model ini.
+    pub kiro_model: Option<String>,
     /// Upstream diminta menjawab sebagai stream.
     pub stream: bool,
     /// `stream_options.include_usage` ditambahkan router, bukan diminta klien.
@@ -72,11 +81,18 @@ pub(super) fn prepare(req: &ChatRequest<'_>) -> Result<Prepared, ChatError> {
     // Bedrock menjawab stream dalam bingkai biner AWS; versi JSON-nya dipecah kembali jadi stream.
     let stream = route.id != "bedrock"
         && (wants_stream
-            || matches!(route.target, Format::OpenaiResponses | Format::Commandcode)
+            || matches!(route.target, Format::OpenaiResponses | Format::Commandcode | Format::Kiro)
             || route.entry.is_some_and(Provider::force_stream));
 
     let mut input = req.body.clone();
     input["model"] = json!(model);
+    strip_unreadable(&mut input, &route.id, strip_thinking_suffix(&model).as_ref());
+    if route.target == Format::Kiro {
+        // Percakapan yang sama harus tetap satu percakapan di Kiro; id-nya sering hanya di header.
+        if let Some(id) = extract_client_session_id(Some(&json!(req.headers)), req.body, "kiro") {
+            input["session_id"] = json!(id);
+        }
+    }
     let tool = detect_client_tool(req.headers, req.body);
     let native = route.target == req.client_format && is_native_passthrough(tool, &route.id);
     let translated = if native {
@@ -95,6 +111,12 @@ pub(super) fn prepare(req: &ChatRequest<'_>) -> Result<Prepared, ChatError> {
             })?
     };
 
+    let stall = Duration::from_millis(route.entry.and_then(|e| e.stall_timeout_ms).unwrap_or(0));
+    let retry = route.entry.and_then(|e| e.transport.get("retry")).cloned();
+    if route.target == Format::Kiro {
+        return kiro_request(req, route, translated, retry, stall);
+    }
+
     let mut body = translated.body;
     let mut usage_injected = false;
     match route.target {
@@ -111,8 +133,6 @@ pub(super) fn prepare(req: &ChatRequest<'_>) -> Result<Prepared, ChatError> {
         _ => {}
     }
 
-    let stall = route.entry.and_then(|e| e.stall_timeout_ms).unwrap_or(0);
-    let retry = route.entry.and_then(|e| e.transport.get("retry")).cloned();
     let (url, headers, body) = if SPECIAL.contains(&route.id.as_str()) {
         special_request(req, &route, &model, body, stream)?
     } else {
@@ -123,11 +143,58 @@ pub(super) fn prepare(req: &ChatRequest<'_>) -> Result<Prepared, ChatError> {
         target: route.target,
         url,
         headers: unique_headers(headers),
+        others: Vec::new(),
         body,
+        kiro_model: None,
         stream,
         usage_injected,
         retry,
-        stall: Duration::from_millis(stall),
+        stall,
+        tool_name_map: translated.tool_name_map,
+        custom_tool_names: translated.custom_tool_names,
+    })
+}
+
+fn kiro_request(
+    req: &ChatRequest<'_>,
+    route: Route<'_>,
+    translated: TranslatedRequest,
+    retry: Option<Value>,
+    stall: Duration,
+) -> Result<Prepared, ChatError> {
+    let mut body = translated.body;
+    let Some(fields) = body.as_object_mut() else {
+        return Err(ChatError::new(400, "Isi percakapan tidak bisa diterjemahkan untuk Kiro"));
+    };
+    let data = &req.connection.data;
+    let specific = specific_data(data);
+    match profile_arn(&json!({ "providerSpecificData": specific })).filter(|arn| !arn.is_empty()) {
+        Some(arn) => fields.insert("profileArn".into(), json!(arn)),
+        None => fields.remove("profileArn"),
+    };
+    let urls = match route.custom_url {
+        Some(url) => vec![url],
+        None => kiro::urls(&specific),
+    };
+    let mut targets = urls.into_iter().map(|url| {
+        let headers = kiro::headers(data, &specific, &url, uuid());
+        (url, headers)
+    });
+    let (url, headers) = targets.next().expect("daftar alamat Kiro tidak kosong");
+    let model = body["conversationState"]["currentMessage"]["userInputMessage"]["modelId"].as_str();
+    Ok(Prepared {
+        provider: route.id,
+        // Bingkai Kiro sudah menjadi SSE OpenAI saat dibaca transport.
+        target: Format::Openai,
+        url,
+        headers,
+        others: targets.collect(),
+        kiro_model: Some(model.unwrap_or(req.model).to_string()),
+        body,
+        stream: true,
+        usage_injected: false,
+        retry,
+        stall,
         tool_name_map: translated.tool_name_map,
         custom_tool_names: translated.custom_tool_names,
     })
@@ -429,7 +496,7 @@ fn special_request(
         access_token: text(data, &["accessToken"]),
         copilot_token: text(&specific, &["copilotToken"]),
         refresh_token: text(data, &["refreshToken"]),
-        project_id: text(&specific, &["projectId"]),
+        project_id: text(&specific, &["projectId"]).or_else(|| text(data, &["projectId"])),
         provider_specific: ProviderSpecificData::from_json(&specific),
     };
     let mut config = ProviderConfig::for_provider(&route.id);
@@ -440,10 +507,14 @@ fn special_request(
         creds.provider_specific.base_url = Some(bare.clone());
         creds.provider_specific.azure_endpoint.get_or_insert(bare);
     }
-    if route.id.starts_with("vertex") && creds.api_key.as_deref().is_some_and(|key| key.starts_with('{')) {
-        return Err(ChatError::new(501, "Vertex dengan service account JSON belum didukung; pakai API key"));
+    if route.id.starts_with("vertex") && creds.access_token.is_none()
+        && creds.api_key.as_deref().is_some_and(|key| key.trim_start().starts_with('{'))
+    {
+        return Err(ChatError::new(401, "Service account Vertex tidak bisa ditukar menjadi token"));
     }
     let fail = |message: String| ChatError::new(400, message);
+    // Satu percakapan tetap satu id di provider; tanpa id dari klien, setiap request berdiri sendiri.
+    let session = || extract_client_session_id(Some(&json!(req.headers)), req.body, "").unwrap_or_else(uuid);
     let (url, headers, body) = match route.id.as_str() {
         "azure" => (
             azure::build_url(&config, model, stream, 0, &creds),
@@ -478,16 +549,32 @@ fn special_request(
                 body,
             )
         }
-        "commandcode" => (
-            commandcode::build_url(&config, model, stream, 0, &creds),
-            commandcode::build_headers(&config, stream, &creds, None, Some(&uuid())),
-            commandcode::transform_request(&config, model, body, stream, &creds),
-        ),
-        "gemini-cli" => (
-            gemini_cli::build_url(&config, model, stream, 0, &creds),
-            gemini_cli::build_headers(&config, stream, &creds, Some(model)),
-            gemini_cli::transform_request(&config, model, body, stream, &creds),
-        ),
+        "commandcode" => {
+            let thread = to_command_code_session_uuid(Some(&session()));
+            body["threadId"] = json!(thread);
+            body["config"]["date"] = json!(chrono::Local::now().format("%Y-%m-%d").to_string());
+            body["config"]["environment"] = json!(node_platform());
+            (
+                commandcode::build_url(&config, model, stream, 0, &creds),
+                commandcode::build_headers(&config, stream, &creds, Some("workspace"), Some(&thread)),
+                commandcode::transform_request(&config, model, body, stream, &creds),
+            )
+        }
+        "gemini-cli" => {
+            let project = creds
+                .project_id
+                .clone()
+                .ok_or_else(|| ChatError::new(401, "Proyek Google akun ini belum diketahui. Login ulang."))?;
+            body = gemini_cli::transform_request(&config, model, body, stream, &creds);
+            body["project"] = json!(project);
+            body["requestId"] = json!(format!("agent-{}", uuid()));
+            body["request"]["sessionId"] = json!(to_numeric_session_id(Some(&session())));
+            (
+                gemini_cli::build_url(&config, model, stream, 0, &creds),
+                gemini_cli::build_headers(&config, stream, &creds, Some(model)),
+                body,
+            )
+        }
         "github" => {
             let id = uuid();
             let mut headers = github::build_headers(&config, stream, &creds, Some(&id));
@@ -535,6 +622,15 @@ fn unique_headers(headers: Vec<(String, String)>) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// Nama platform seperti `process.platform` di Node.
+fn node_platform() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "win32",
+        "macos" => "darwin",
+        other => other,
+    }
 }
 
 fn uuid() -> String {
@@ -589,6 +685,26 @@ mod tests {
     }
 
     #[test]
+    fn no_test_identity_reaches_a_provider() {
+        let send = |provider: &str, data: Value| prepared(provider, "m", Format::Openai, data, None);
+
+        let google = || json!({ "accessToken": "t", "providerSpecificData": { "projectId": "proyek-saya" } });
+        let (a, b) = (send("gemini-cli", google()).body, send("gemini-cli", google()).body);
+        assert_eq!(a["project"], "proyek-saya");
+        assert_ne!(a["requestId"], b["requestId"]);
+        assert_ne!(a["request"]["sessionId"], b["request"]["sessionId"]);
+        let e = try_prepare("gemini-cli", "m", Format::Openai, json!({ "accessToken": "t" }), None).err().unwrap();
+        assert_eq!(e.status, 401);
+
+        let key = || json!({ "apiKey": "k" });
+        let (a, b) = (send("commandcode", key()), send("commandcode", key()));
+        assert_ne!(a.body["threadId"], b.body["threadId"]);
+        assert_eq!(header(&a, "x-session-id"), a.body["threadId"].as_str());
+        assert_eq!(a.body["config"]["workingDir"], "/workspace");
+        assert_eq!(a.body["config"]["date"], chrono::Local::now().format("%Y-%m-%d").to_string());
+    }
+
+    #[test]
     fn known_providers_use_their_own_endpoint_and_auth() {
         let key = || json!({ "apiKey": "sk-1" });
         let p = prepared("anthropic", "claude-sonnet-4-5", Format::Openai, key(), None);
@@ -605,6 +721,17 @@ mod tests {
         let p = prepared("gemini", "gemini-2.5-pro", Format::Openai, key(), None);
         assert!(p.url.ends_with("/models/gemini-2.5-pro:streamGenerateContent?alt=sse"), "{}", p.url);
         assert_eq!(header(&p, "x-goog-api-key"), Some("sk-1"));
+    }
+
+    #[test]
+    fn kiro_has_spare_hosts_and_never_borrows_another_accounts_profile() {
+        let model = "claude-sonnet-4.5";
+        let p = prepared("kiro", model, Format::Claude, json!({ "accessToken": "t" }), None);
+        assert!(p.url.starts_with("https://q.us-east-1.amazonaws.com/"), "{}", p.url);
+        assert_eq!((p.others.len(), p.target, p.kiro_model.is_some()), (2, Format::Openai, true));
+        assert!(p.body["profileArn"].as_str().is_some_and(|arn| !arn.is_empty()));
+        let key = json!({ "apiKey": "k", "providerSpecificData": { "authMethod": "api_key" } });
+        assert!(prepared("kiro", model, Format::Openai, key, None).body.get("profileArn").is_none());
     }
 
     #[test]

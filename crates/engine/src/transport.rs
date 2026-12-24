@@ -292,6 +292,8 @@ pub struct FetchRequest {
     pub method: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
+    /// Nama model Kiro: jawabannya bingkai biner AWS dan diubah menjadi SSE OpenAI.
+    pub kiro_model: Option<String>,
 }
 
 /// Mirror `executor::FetchResponse` — body sudah UTF-8 lossy, seperti
@@ -440,7 +442,13 @@ impl ReqwestClient {
             .map_err(map_reqwest_error)?;
         let status = response.status().as_u16();
         let headers = headers_to_vec(response.headers());
-        Ok(UpstreamStream::new(status, headers, response.bytes_stream()))
+        // Error Kiro berupa JSON biasa; hanya jawaban sukses yang berbingkai.
+        let kiro = req.kiro_model.filter(|_| status < 400);
+        let decoder = match kiro {
+            Some(model) => Decoder::Kiro(Box::new(crate::stream::kiro::KiroStream::new(&model))),
+            None => Decoder::Text(IncrementalUtf8::new()),
+        };
+        Ok(UpstreamStream::new(status, headers, decoder, response.bytes_stream()))
     }
 
     /// Pilih klien: proxy eksplisit dulu (`resolveConnectionProxyUrl`), lalu env
@@ -647,15 +655,36 @@ pub struct UpstreamStream {
     rx: mpsc::Receiver<Result<String, TransportError>>,
 }
 
+enum Decoder {
+    Text(IncrementalUtf8),
+    Kiro(Box<crate::stream::kiro::KiroStream>),
+}
+
+impl Decoder {
+    fn feed(&mut self, chunk: &[u8]) -> Option<String> {
+        match self {
+            Self::Text(decoder) => decoder.feed(chunk),
+            Self::Kiro(decoder) => decoder.feed(chunk),
+        }
+    }
+
+    fn finish(&mut self) -> Option<String> {
+        match self {
+            Self::Text(decoder) => decoder.finish(),
+            Self::Kiro(decoder) => decoder.finish(),
+        }
+    }
+}
+
 impl UpstreamStream {
     fn new(
         status: u16,
         headers: Vec<(String, String)>,
+        mut decoder: Decoder,
         byte_stream: impl Stream<Item = reqwest::Result<Bytes>> + Send + 'static,
     ) -> Self {
         let (tx, rx) = mpsc::channel(32); // backpressure bounded, port channel(32)
         tokio::spawn(async move {
-            let mut decoder = IncrementalUtf8::new();
             let mut pinned = std::pin::pin!(byte_stream);
             loop {
                 match pinned.next().await {

@@ -19,6 +19,7 @@ pub mod credentials;
 pub mod gemini_cli;
 pub mod github;
 pub mod iflow;
+pub mod kiro;
 pub mod ollama_local;
 pub mod sigv4;
 pub mod vertex;
