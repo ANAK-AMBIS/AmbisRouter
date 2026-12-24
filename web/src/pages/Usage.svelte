@@ -18,15 +18,12 @@
   let statusFilter = $state<'all' | 'ok' | 'error'>('all');
 
   const events = $derived($data.usage ?? []);
-  const total = $derived(events.length);
-  const errorCount = $derived(events.filter((e) => num(e.status) >= 400).length);
+  const totals = $derived($data.usageTotals);
+  const total = $derived(totals.totalRequests);
+  const errorCount = $derived(totals.totalErrors);
   const errorRate = $derived(total ? ((errorCount * 100) / total).toFixed(1) : '0.0');
-  const avgLatency = $derived(
-    total ? Math.round(events.reduce((sum, e) => sum + num(e.latency_ms), 0) / total) : 0,
-  );
-  const tokens = $derived(
-    events.reduce((sum, e) => sum + num(e.prompt_tokens) + num(e.completion_tokens), 0),
-  );
+  const avgLatency = $derived(Math.round(totals.averageLatencyMs));
+  const tokens = $derived(totals.totalPromptTokens + totals.totalCompletionTokens);
 
   const query = $derived($ui.query.trim().toLowerCase());
 
@@ -77,7 +74,7 @@
 <div class="page-head">
   <div>
     <h2 class="page-title">Usage</h2>
-    <p class="page-sub">Statistik request dari log lokal.</p>
+    <p class="page-sub">Statistik request di komputer ini. Tabel dan grafik memuat 1.000 request terbaru.</p>
   </div>
 </div>
 

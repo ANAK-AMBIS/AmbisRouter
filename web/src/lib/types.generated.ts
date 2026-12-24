@@ -38,6 +38,10 @@ export interface ProviderNode {
   name: string | null,
   base_url: string | null,
   api_type: string | null,
+  /**
+ * Nama pendek di depan model (`prefix/model`) kalau berbeda dari `id`.
+ */
+prefix: string | null,
 }
 
 export interface ApiKey {
@@ -79,8 +83,6 @@ export interface Snapshot {
   disabled_models: { [key in string]?: Array<string> },
   mitm_alias: { [key in string]?: string },
   proxy_pools: Array<unknown>,
-  usage_history: Array<unknown>,
-  request_details: Array<unknown>,
 }
 
 export interface Credentials {

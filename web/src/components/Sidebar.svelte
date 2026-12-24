@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { mutate, ui } from '../lib/stores';
+  import { ui } from '../lib/stores';
 
   const titles = [
     'Endpoint & Key', 'Providers', 'Combo & Vision Adapter', 'Usage',
@@ -14,9 +14,6 @@
   }
   function toggleMedia() {
     ui.update((u) => ({ ...u, mediaOpen: !u.mediaOpen, activeTab: 7 }));
-  }
-  async function importData() {
-    await mutate('post', '/import/9router');
   }
 </script>
 
@@ -57,6 +54,6 @@
 
   <div class="sidebar-foot">
     <div class="side-status"><span class="pill-dot"></span> Lokal • {window.location.host}</div>
-    <button class="btn side-import" onclick={importData}>Import dari 9router</button>
+    <button class="btn side-import" onclick={() => select(12)}>Impor dari 9router</button>
   </div>
 </aside>

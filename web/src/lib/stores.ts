@@ -15,8 +15,26 @@ export interface DataState {
   aliases: Record<string, string>;
   keys: ApiKey[];
   settings: Record<string, any>;
+  /** Request terbaru saja; jumlah seluruhnya ada di `usageTotals`. */
   usage: UsageEvent[];
+  usageTotals: UsageTotals;
 }
+
+export interface UsageTotals {
+  totalRequests: number;
+  totalErrors: number;
+  averageLatencyMs: number;
+  totalPromptTokens: number;
+  totalCompletionTokens: number;
+}
+
+const noUsage: UsageTotals = {
+  totalRequests: 0,
+  totalErrors: 0,
+  averageLatencyMs: 0,
+  totalPromptTokens: 0,
+  totalCompletionTokens: 0,
+};
 
 export interface UiState {
   activeTab: number;
@@ -41,6 +59,7 @@ export const data = writable<DataState>({
   keys: [],
   settings: {},
   usage: [],
+  usageTotals: noUsage,
 });
 
 export const ui = writable<UiState>({
@@ -91,13 +110,14 @@ export async function logout(): Promise<void> {
 export async function loadAll(): Promise<void> {
   ui.update((u) => ({ ...u, loading: true, error: '' }));
   try {
-    const [connections, combos, aliases, keys, settings, usage] = await Promise.all([
+    const [connections, combos, aliases, keys, settings, usage, usageTotals] = await Promise.all([
       api.get('/connections'),
       api.get('/combos'),
       api.get('/aliases'),
       api.get('/keys'),
       api.get('/settings'),
       api.get('/usage'),
+      api.get('/usage/stats?period=all'),
     ]);
     data.set({
       connections: Array.isArray(connections) ? connections : [],
@@ -106,6 +126,7 @@ export async function loadAll(): Promise<void> {
       keys: Array.isArray(keys) ? keys : [],
       settings: settings && typeof settings === 'object' ? settings : {},
       usage: Array.isArray(usage) ? usage : [],
+      usageTotals: { ...noUsage, ...usageTotals },
     });
   } catch (e) {
     ui.update((u) => ({ ...u, error: e instanceof Error ? e.message : String(e) }));
