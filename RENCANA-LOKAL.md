@@ -119,6 +119,8 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 
 **Selesai jika:** akun pertama yang terkena 429 pindah ke akun kedua tanpa error di klien, dan koneksi OAuth tetap jalan setelah token kedaluwarsa.
 
+**Hasil:** kedua syarat terpenuhi terhadap provider **tiruan**; belum ada akun sungguhan yang dicoba. Semua butir di atas ada, dengan batas yang ditulis di [BACKEND-PARITY.md](BACKEND-PARITY.md). Kuota bisa dilihat untuk Claude, Codex, GitHub Copilot, Kiro, Gemini CLI, CodeBuddy CN, dan GLM; provider lain menyusul bersama halaman Quota di Tahap 5. Penghemat token mati secara bawaan (di 9router RTK menyala), karena ia memotong hasil alat yang panjang. Login Gemini CLI butuh client OAuth Google yang diisi saat membangun rilis (Tahap 6) atau lewat environment, karena tidak disimpan di repo publik ini.
+
 ### Tahap 5: Dashboard dan CLI Tools (S)
 
 - CLI Tools: atur Claude Code, Codex, OpenCode, Cline, dan Copilot dengan satu klik. File lama dicadangkan dan bisa dikembalikan.

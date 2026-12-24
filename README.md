@@ -12,6 +12,9 @@ crates/shared  tipe serde murni (dipakai server)
 src/app.rs     aplikasi Laravel Rust: siklus hidup server, middleware, /up
 src/           gateway /v1/*, CRUD /api/*, OAuth, dashboard tertanam (web/dist)
 src/chat.rs    pilih akun, pindah akun, catat pemakaian untuk endpoint chat
+src/combo.rs   urutan model combo; fusion dan smart ada di src/ensemble.rs
+src/oauth/     login provider; refresh.rs memperpanjang token sebelum habis
+src/token_saver/  penghemat token (RTK, Caveman, Ponytail, Headroom)
 crates/engine  registry provider, terjemahan format, pengiriman ke provider, proxy
 crates/db      skema, migrasi, dan backup SQLite; dipakai lewat src/database.rs
 ```
@@ -90,6 +93,8 @@ Buka `http://localhost:20128`. Password pertama ada di `docker compose logs`.
 - `STREAM_FIRST_CHUNK_TIMEOUT_MS` / `STREAM_STALL_TIMEOUT_MS` — batas menunggu jawaban pertama (200 detik) dan jeda di tengah stream (360 detik)
 - `AMBIS_ALLOW_PRIVATE_UPSTREAMS` — `0` = tolak provider di localhost/LAN
 - `OAUTH_*_BASE_URL`, `OIDC_*`, `SAML_*`, `DEPLOY_*_BIN`, `UPDATE_BIN` — override endpoint/CLI native; tanpa env kebanyakan OAuth/deploy balas stub aman
+- `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET` — client OAuth Google untuk login Gemini CLI; `ANTIGRAVITY_OAUTH_CLIENT_ID` / `_SECRET` untuk memperpanjang login Antigravity. Kalau diisi saat `cargo build`, nilainya ikut tertanam di exe
+- `HEADROOM_URL` / `HEADROOM_API_KEY` — layanan Headroom untuk penghemat token; setelan di dashboard menang atas `HEADROOM_URL`
 - `RUST_LOG` — default `info`
 
 ## Endpoint utama
@@ -105,7 +110,13 @@ Buka `http://localhost:20128`. Password pertama ada di `docker compose logs`.
 
 Semua `/v1` memakai API key lewat `Authorization: Bearer`, `x-api-key`, atau `x-goog-api-key`. Model ditulis `provider/model`, nama alias, atau nama combo.
 
-Provider yang jalur chat-nya belum didukung menjawab 501: Antigravity, Kiro, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua provider `*-web`.
+Provider yang jalur chat-nya belum didukung menjawab 501: Antigravity, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua provider `*-web`.
+
+Akun yang gagal (limit, kuota habis, token ditolak) diistirahatkan bertahap, dan request pindah ke akun berikutnya tanpa terlihat klien. Limit satu model tidak menghentikan model lain di akun yang sama, dan `Retry-After` dari provider dipatuhi. Kalau semua akun habis, klien menerima error terakhir beserta waktu tunggunya.
+
+Combo bekerja dengan empat cara: berurutan (fallback), bergiliran (round robin), semua menjawab lalu dirangkum (fusion), atau satu model kecil memilih (smart).
+
+Biaya dihitung dari harga API per model. Untuk akun langganan angkanya hanya taksiran nilai pemakaian, bukan tagihan.
 
 Usage dicatat ke SQLite saat jawaban selesai, dengan token dari provider. Kalau provider tidak melaporkannya, angkanya ditaksir. Klien yang memutus lebih dulu tercatat dengan status 499.
 
@@ -121,7 +132,7 @@ cd web && npm ci && npm run check && npm run test && npm run build
 
 ## Status
 
-Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **615 passed, 0 failed** (24 Desember 2026, Windows).
+Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **699 passed, 0 failed** (24 Desember 2026, Windows).
 
 Peringatan produksi:
 
@@ -130,4 +141,4 @@ Peringatan produksi:
 - Deploy, updater, CLI `apply`, headroom/tunnel process control masih stub tanpa env bin.
 - SSE translator/MCP/usage memakai snapshot singkat, bukan stream panjang 9router.
 
-Tambah binding xmlsec untuk C14N penuh + wrapper native sebelum dipakai sungguhan di produksi. Belum: TLS/LAN hardening, cloud sync, combo `fusion`/`smart`/`sticky`, CLI/tray Rust.
+Tambah binding xmlsec untuk C14N penuh + wrapper native sebelum dipakai sungguhan di produksi. Belum: TLS/LAN hardening, cloud sync, CLI/tray Rust.

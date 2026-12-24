@@ -14,10 +14,11 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 | Key | `GET/POST /api/keys`, `DELETE /api/keys/{id}` |
 | Combo | `GET/POST /api/combos`, `GET/PUT/DELETE /api/combos/{id}`, `GET /api/combos/presets` |
 | Alias | `GET/PUT /api/aliases`, `DELETE /api/aliases/{name}` |
-| Usage | `GET /api/usage`, `/stats`, `/history`, `/chart`, `/logs`, `/request-logs`, `/providers`, `/request-details`, `/stream` (SSE snapshot) |
+| Usage | `GET /api/usage`, `/stats`, `/history`, `/chart`, `/logs`, `/request-logs`, `/providers`, `/request-details`, `/stream` (SSE snapshot), `/{connectionId}` (sisa kuota akun) |
 | Sistem | `GET /api/health`, `/api/init`, `/api/version`, `/api/tags` (+ OPTIONS), `POST /api/shutdown` |
 | OAuth import | `POST /api/oauth/codex/{import-token,bulk-import}`, `GET/POST /api/oauth/cursor/{auto-import,import}`, `POST /api/oauth/kiro/{api-key,import,import-cli-proxy}`, `POST /api/oauth/zed/import`, `POST /api/oauth/grok-cli/bulk-import`, `POST /api/oauth/gitlab/pat`, `POST /api/oauth/iflow/cookie`, `POST /api/oauth/xiaomi-mimo/api-key`, `GET /api/oauth/xiaomi-mimo/auto-import` |
 | OAuth device | `GET/POST /api/oauth/{grok-cli,kiro}/device-code`, `POST /api/oauth/{grok-cli,kiro}/poll` |
+| OAuth login | `GET /api/oauth/{github,gemini-cli}/device-code`, `POST /api/oauth/{github,gemini-cli}/poll`, `GET /api/oauth/gemini-cli/callback` |
 | OAuth code | `GET /api/oauth/{gitlab,iflow}/authorize`, `POST /api/oauth/{gitlab,iflow}/exchange` |
 | OAuth codex | `GET /api/oauth/codex/{authorize,start-proxy,poll-status}`, `POST /api/oauth/codex/exchange` + callback proxy lokal port 1455 |
 | OAuth native | `GET/POST /api/oauth/{xai,trae,windsurf,zed}/{authorize,start-proxy,poll-status,stop-proxy,ide-status,register-session,exchange}`, `POST /api/oauth/xai/manual-code` |
@@ -42,17 +43,29 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 
 Sumber data: `ambis-router.sqlite` (skema `crates/db`). Impor SQLite 9router juga membaca `proxyPools`, `usageHistory`, `requestDetails` (tanpa isi percakapan), `customModels`, `disabledModels`, `mitmAlias`, dan `apiKeys.accessRestricted/accessAllow`.
 
-Data engine dibuat dari salinan 9router: `node scripts/gen-registry.mjs` (provider dan model) dan `node scripts/gen-capabilities.mjs` (kemampuan model). Tes golden membandingkan hasil terjemahan dengan 9router asli.
+Data engine dibuat dari salinan 9router: `node scripts/gen-registry.mjs` (provider dan model), `node scripts/gen-capabilities.mjs` (kemampuan model), dan `node scripts/gen-pricing.mjs` (harga). Tes golden membandingkan hasil terjemahan dengan 9router asli.
 
 Sengaja berbeda dari 9router di jalur chat:
 
 - Klien OpenAI selalu menerima `[DONE]`, juga saat provider-nya Gemini.
 - Stream yang kosong atau putus di tengah menjadi error yang terlihat klien, bukan jawaban kosong.
 - Pool proxy dengan `strictProxy` yang mati menolak request, tidak pernah keluar lewat IP asli.
+- Jawaban Kiro langsung diteruskan. 9router menahannya sampai selesai supaya bisa diam-diam mengulang jawaban yang rusak; di sini jawaban rusak menjadi error.
+- Combo di dalam combo dibentangkan menjadi satu daftar; strategi yang dipakai adalah strategi combo terluar.
+- CommandCode menerima nama folder netral (`/workspace`), bukan folder kerja router di komputer pengguna.
+- Token berpikir tidak ditagih dua kali di hitungan biaya, karena sudah termasuk token output.
+- Penghemat token mati sampai dinyalakan. Header `X-Ambis-Token-Saver: off` mematikannya untuk satu request.
+
+Akun dan login:
+
+- Refresh token banyak provider hanya berlaku sekali. Kalau akun diimpor dari 9router yang **masih dipakai**, salah satu dari keduanya akan terputus begitu yang lain memperpanjang login. Login ulang di sini memberi akun ini tokennya sendiri.
+- Login Gemini CLI dan Antigravity memakai client OAuth Google dari `GEMINI_OAUTH_CLIENT_ID/SECRET` dan `ANTIGRAVITY_OAUTH_CLIENT_ID/SECRET`, dibaca saat berjalan atau ditanam saat kompilasi.
+- Login yang belum bisa diperpanjang otomatis: Qoder, Muse, Nous, dan Trae.
 
 ## Belum di-port
 
-- Chat: provider yang butuh protokol khusus (Antigravity, Kiro, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua `*-web`) menjawab 501. Vertex dengan service account JSON butuh pertukaran token (Tahap 4). Gambar untuk model tanpa penglihatan belum dibuang otomatis.
+- Chat: provider yang butuh protokol khusus (Antigravity, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua `*-web`) menjawab 501. `capacityAdapter` 9router belum ada.
+- Kuota provider di luar Claude, Codex, GitHub Copilot, Kiro, Gemini CLI, CodeBuddy CN, dan GLM.
 - Proxy pool dipasang ke koneksi lewat `PUT /api/providers/{id}` dengan `providerSpecificData.proxyPoolId`; halamannya di dashboard menyusul di Tahap 5.
 - OAuth masih belum: beberapa provider langka. Kiro social dan minimax lease sudah ada (network hanya via env override).
 - Xiaomi MiMo ECDH sudah memakai X25519 + AES-256-GCM sesuai 9router: `publicKey` = base64 SPKI 44-byte, `u` = `[12 nonce][32 eph pub][ct][16 GCM tag]`, key = SHA256(ECDH). Mode jaringan masih stub tanpa `OAUTH_XIAOMI_MIMO_BASE_URL`.
