@@ -469,7 +469,6 @@ mod tests {
 
     #[test]
     fn session_identity_prefers_client_headers() {
-        clear_kiro_session_replay_store();
         let headers = json!({ "x-session-id": "hermes-session-123" });
         let identity = resolve_session_identity(Some(&headers), &json!({}), "kiro-account-1");
         assert_eq!(identity.session_id, "hermes-session-123");
@@ -478,7 +477,6 @@ mod tests {
 
     #[test]
     fn claude_code_session_extracted_from_metadata() {
-        clear_kiro_session_replay_store();
         let body = json!({ "metadata": { "user_id": "user__account__org_session_abc-def123" } });
         let identity = resolve_session_identity(None, &body, "c");
         assert_eq!(identity.session_id, format!("claude:abc-def123"));
@@ -486,7 +484,6 @@ mod tests {
 
     #[test]
     fn ephemeral_when_no_client_session() {
-        clear_kiro_session_replay_store();
         let identity = resolve_session_identity(None, &json!({}), "c");
         assert!(identity.ephemeral);
         assert!(!identity.session_id.is_empty());

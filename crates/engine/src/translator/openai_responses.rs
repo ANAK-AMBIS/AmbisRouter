@@ -6,8 +6,12 @@
 
 use serde_json::{Map, Value};
 
+use super::responses_tools::{PreparedTools, ResponsesTools};
 use super::{Pair, RequestContext, StreamState, TranslatedRequest};
 use crate::wire::Format;
+
+/// Kunci sementara di body hasil translasi; dilepas `convert_raw` sebelum body dikirim.
+pub(super) const RESPONSES_TOOLS_KEY: &str = "_responsesTools";
 
 // ===== batas & konstanta dari referensi =====
 
@@ -158,18 +162,25 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
         None => return body.clone(),
     };
 
-    // Referensi: `if (!body.input) return body;` — tanpa input, body dilewatkan apa adanya.
-    let input = match body.get("input") {
-        Some(v) if !is_js_falsy(v) => v,
-        _ => return Value::Object(body.clone()),
-    };
-    let items = match normalize_responses_input(input) {
-        Some(items) => items,
-        // normalizeResponsesInput mengembalikan null untuk tipe aneh → body apa adanya.
-        None => return Value::Object(body.clone()),
-    };
-
     let mut result = body.clone();
+    // Hanya translator yang boleh mengisi kunci ini.
+    result.remove(RESPONSES_TOOLS_KEY);
+    // Tanpa input, atau input bertipe aneh: body dilewatkan apa adanya.
+    let input = body.get("input").unwrap_or(&Value::Null);
+    let Some(items) = normalize_responses_input(input) else {
+        return Value::Object(result);
+    };
+    let response_tools: Vec<Value> = body
+        .get("tools")
+        .into_iter()
+        .chain(items.iter().filter(|i| i["type"] == "additional_tools").filter_map(|i| i.get("tools")))
+        .filter_map(Value::as_array)
+        .flatten()
+        .cloned()
+        .collect();
+    let Some(mut prepared) = PreparedTools::new(response_tools, body.get("tool_choice")) else {
+        return Value::Null;
+    };
     result.insert("messages".into(), Value::Array(Vec::new()));
     let mut messages: Vec<Value> = Vec::new();
 
@@ -182,8 +193,6 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
     let mut pending_tool_results: Vec<Value> = Vec::new();
     let mut pending_reasoning = String::new();
     let mut pending_reasoning_encrypted = String::new();
-    let mut additional_tools: Vec<Value> = Vec::new();
-    let mut custom_tool_names: Vec<String> = Vec::new();
 
     // Lampirkan buffer reasoning ke pesan assistant; kosongkan buffer setelahnya.
     fn attach_pending_reasoning(msg: &mut Map<String, Value>, text: &mut String, encrypted: &mut String) {
@@ -257,9 +266,7 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
                 {
                     continue;
                 }
-                if custom && !custom_tool_names.iter().any(|n| n == name) {
-                    custom_tool_names.push(name.to_string());
-                }
+                let name = prepared.flatten_name(item.get("namespace").and_then(Value::as_str), name);
 
                 // arguments: custom tool dibungkus {input}; function_call dipakai apa adanya.
                 let tool_input = if custom {
@@ -330,11 +337,6 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
                     }
                 }
             }
-            Some("additional_tools") => {
-                if let Some(tools) = item.get("tools").and_then(Value::as_array) {
-                    additional_tools.extend(tools.iter().cloned());
-                }
-            }
             _ => {}
         }
     }
@@ -348,18 +350,17 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
     result.insert("messages".into(), Value::Array(messages));
 
     // Konversi tools responses → chat completions.
-    let mut response_tools: Vec<Value> = Vec::new();
-    if let Some(tools) = body.get("tools").and_then(Value::as_array) {
-        response_tools.extend(tools.iter().cloned());
-    }
-    response_tools.extend(additional_tools);
-
-    if !response_tools.is_empty() {
+    let mut responses_tools = ResponsesTools::default();
+    if !prepared.tools.is_empty() {
         let mut converted: Vec<Value> = Vec::new();
-        for tool in &response_tools {
+        for tool in &prepared.tools {
             // Sudah format chat completions: diteruskan apa adanya.
             if tool.get("function").is_some() {
                 converted.push(tool.clone());
+                continue;
+            }
+            // Hosted tool (web_search dan sejenisnya) tidak bisa diwakili function.
+            if !matches!(tool.get("type").and_then(Value::as_str), None | Some("function" | "custom")) {
                 continue;
             }
             let name = match tool.get("name").and_then(Value::as_str) {
@@ -368,9 +369,7 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
                 _ => continue,
             };
             if tool.get("type").and_then(Value::as_str) == Some("custom") {
-                if !custom_tool_names.iter().any(|n| n == name) {
-                    custom_tool_names.push(name.to_string());
-                }
+                responses_tools.custom.insert(name.to_string());
                 let syntax = tool.pointer("/format/syntax").and_then(Value::as_str).unwrap_or("");
                 let definition = tool
                     .pointer("/format/definition")
@@ -427,8 +426,12 @@ pub fn openai_responses_to_openai_request(model: &str, body: &Value, stream: boo
         }
         result["tools"] = Value::Array(converted);
     }
-    if !custom_tool_names.is_empty() {
-        result["_customToolNames"] = serde_json::json!(custom_tool_names);
+    if let Some(choice) = prepared.tool_choice.take() {
+        result.insert("tool_choice".into(), choice);
+    }
+    responses_tools.namespaces = prepared.namespaces;
+    if !responses_tools.custom.is_empty() || !responses_tools.namespaces.is_empty() {
+        result.insert(RESPONSES_TOOLS_KEY.into(), responses_tools.to_json());
     }
 
     // max_output_tokens → max_tokens (sekali).

@@ -13,11 +13,12 @@
 //!   object/created, strip field azure, strip empty tool_calls, hasValuableContent),
 //!   ekstrak + suntik usage.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
+use crate::translator::responses_tools::ResponsesTools;
 use crate::translator::to_claude_stream::openai_usage_to_claude;
 use crate::translator::{StreamState, Translator};
 use crate::transport::IncrementalUtf8;
@@ -74,8 +75,7 @@ pub struct StreamOptions {
     pub model: Option<String>,
     pub body: Option<Value>,
     pub tool_name_map: HashMap<String, String>,
-    /// Nama tool `custom` klien Responses.
-    pub custom_tool_names: HashSet<String>,
+    pub responses_tools: ResponsesTools,
     /// Klien OpenAI tidak meminta `include_usage`, jadi chunk usage penutup disembunyikan.
     pub hide_usage_trailer: bool,
     /// Timestamp epoch ms untuk id/created dinamis. Default `now_unix_ms`.
@@ -92,7 +92,7 @@ impl Default for StreamOptions {
             model: None,
             body: None,
             tool_name_map: HashMap::new(),
-            custom_tool_names: HashSet::new(),
+            responses_tools: ResponsesTools::default(),
             hide_usage_trailer: false,
             now_ms: now_unix_ms(),
         }
@@ -160,7 +160,7 @@ impl SSEStream {
             StreamState {
                 model: options.model.clone(),
                 tool_name_map: options.tool_name_map.clone(),
-                custom_tool_names: options.custom_tool_names,
+                responses_tools: options.responses_tools,
                 now_ms: options.now_ms,
                 ..Default::default()
             }

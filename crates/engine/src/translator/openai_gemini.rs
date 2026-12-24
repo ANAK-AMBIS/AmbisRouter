@@ -1661,12 +1661,10 @@ impl GeminiToOpenai {
 
         if let Some(contents) = body.get("contents").and_then(Value::as_array) {
             for content in contents {
-                if let Some(converted) = convert_gemini_content(content) {
-                    result["messages"]
-                        .as_array_mut()
-                        .expect("messages array")
-                        .push(converted);
-                }
+                result["messages"]
+                    .as_array_mut()
+                    .expect("messages array")
+                    .extend(convert_gemini_content(content));
             }
         }
 
@@ -1724,14 +1722,18 @@ fn extract_gemini_text(content: &Value) -> String {
     }
 }
 
-/// `convertGeminiContent` — satu contents entry → satu OpenAI message.
-fn convert_gemini_content(content: &Value) -> Option<Value> {
+/// `convertGeminiContent` — satu contents entry → pesan OpenAI. Semua hasil tool mendahului teks
+/// dan panggilan baru yang ada di entri yang sama.
+fn convert_gemini_content(content: &Value) -> Vec<Value> {
     let role = if content.get("role").and_then(Value::as_str) == Some("user") {
         "user"
     } else {
         "assistant"
     };
-    let parts = content.get("parts").and_then(Value::as_array)?;
+    let Some(parts) = content.get("parts").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut messages: Vec<Value> = Vec::new();
 
     let mut text_parts: Vec<Value> = Vec::new();
     let mut tool_calls: Vec<Value> = Vec::new();
@@ -1767,7 +1769,6 @@ fn convert_gemini_content(content: &Value) -> Option<Value> {
             }));
         }
         if let Some(fr) = part.get("functionResponse") {
-            // Content yang mengandung functionResponse jadi tool message tunggal.
             let id = fr
                 .get("id")
                 .and_then(Value::as_str)
@@ -1778,7 +1779,7 @@ fn convert_gemini_content(content: &Value) -> Option<Value> {
                 .cloned()
                 .or_else(|| fr.get("response").cloned())
                 .unwrap_or(json!({}));
-            return Some(json!({
+            messages.push(json!({
                 "role": "tool",
                 "tool_call_id": id,
                 "content": inner.to_string()
@@ -1796,20 +1797,18 @@ fn convert_gemini_content(content: &Value) -> Option<Value> {
             }
         }
         result["tool_calls"] = Value::Array(tool_calls);
-        return Some(result);
-    }
-
-    if !text_parts.is_empty() {
+        messages.push(result);
+    } else if !text_parts.is_empty() {
         // collapseTextParts: satu text → string, lebih dari satu → array.
         let content_value = if text_parts.len() == 1 {
             text_parts[0]["text"].clone()
         } else {
             Value::Array(text_parts)
         };
-        return Some(json!({ "role": role, "content": content_value }));
+        messages.push(json!({ "role": role, "content": content_value }));
     }
 
-    None
+    messages
 }
 
 // ===== Handler trait yang diregistrasi =====
@@ -2036,5 +2035,16 @@ mod tests {
         assert_eq!(out["messages"][3]["tool_call_id"], "call_get_weather");
         assert_eq!(out["messages"][3]["content"], "\"sunny\"");
         assert_eq!(out["temperature"], 0.7);
+    }
+
+    #[test]
+    fn parallel_results_come_before_the_text_beside_them() {
+        let result = |name: &str| json!({ "functionResponse": { "name": name, "response": { "result": name } } });
+        let messages = convert_gemini_content(&json!({
+            "role": "user", "parts": [{ "text": "lanjut" }, result("a"), result("b")],
+        }));
+        let roles: Vec<_> = messages.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["tool", "tool", "user"]);
+        assert_eq!(messages[1]["tool_call_id"], "call_b");
     }
 }

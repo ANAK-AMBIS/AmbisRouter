@@ -1,7 +1,7 @@
 {
   "generatedFrom": {
-    "referenceVersion": "0.5.112",
-    "registryFiles": 143
+    "referenceVersion": "0.6.5",
+    "registryFiles": 151
   },
   "providers": [
     {
@@ -77,6 +77,14 @@
           "name": "Qwen3.5 Plus"
         },
         {
+          "id": "qwen3.7-plus",
+          "name": "Qwen3.7 Plus"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "name": "Qwen3.6 Plus"
+        },
+        {
           "id": "kimi-k2.5",
           "name": "Kimi K2.5"
         },
@@ -134,6 +142,14 @@
           "name": "Qwen3.5 Plus"
         },
         {
+          "id": "qwen3.7-plus",
+          "name": "Qwen3.7 Plus"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "name": "Qwen3.6 Plus"
+        },
+        {
           "id": "kimi-k2.5",
           "name": "Kimi K2.5"
         },
@@ -187,6 +203,22 @@
           "name": "Qwen3.5 Plus"
         },
         {
+          "id": "qwen4-max",
+          "name": "Qwen4 Max"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "deepseek-v4.1-flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
           "id": "kimi-k2.5",
           "name": "Kimi K2.5"
         },
@@ -234,10 +266,56 @@
           "preserveCacheControl": true
         }
       },
+      "transports": [
+        {
+          "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1/messages",
+          "format": "claude",
+          "headers": {
+            "Anthropic-Version": "2023-06-01",
+            "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14"
+          },
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer",
+            "anthropicVersion": true
+          },
+          "thinkingFormat": "claude-adaptive"
+        },
+        {
+          "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+          "format": "openai",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        }
+      ],
       "models": [
+        {
+          "id": "auto",
+          "name": "Auto"
+        },
+        {
+          "id": "qwen4-max",
+          "name": "Qwen4 Max"
+        },
+        {
+          "id": "qwen4-max-preview",
+          "name": "Qwen4 Max Preview"
+        },
+        {
+          "id": "qwen3.8-max",
+          "name": "Qwen3.8 Max"
+        },
         {
           "id": "qwen3.8-max-preview",
           "name": "Qwen3.8 Max Preview"
+        },
+        {
+          "id": "qwen3.8-flash",
+          "name": "Qwen3.8 Flash"
         },
         {
           "id": "qwen3.7-max",
@@ -252,12 +330,32 @@
           "name": "Qwen3.6 Flash"
         },
         {
+          "id": "glm-5.3",
+          "name": "GLM 5.3"
+        },
+        {
           "id": "glm-5.2",
           "name": "GLM 5.2"
         },
         {
           "id": "deepseek-v4-pro",
           "name": "DeepSeek V4 Pro"
+        },
+        {
+          "id": "deepseek-v4-pro-0813",
+          "name": "DeepSeek V4 Pro 0813"
+        },
+        {
+          "id": "deepseek-v4-flash-0731",
+          "name": "DeepSeek V4 Flash 0731"
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "deepseek-v4.1-flash-1017",
+          "name": "DeepSeek V4.1 Flash 1017"
         }
       ]
     },
@@ -321,7 +419,7 @@
       "transport": {
         "format": "antigravity",
         "headers": {
-          "User-Agent": "antigravity/hub/2.24.0 darwin/arm64"
+          "User-Agent": "antigravity/hub/2.33.0 darwin/arm64"
         },
         "retry": {
           "429": {
@@ -332,10 +430,83 @@
           },
           "503": {
             "attempts": 3
+          },
+          "504": {
+            "attempts": 0
           }
         }
       },
       "models": [
+        {
+          "id": "gemini-4-hydrogen-xhigh",
+          "name": "Gemini 4 Hydrogen (XHigh)",
+          "upstreamModelId": "gemini-4-hydrogen-xhigh(xhigh)"
+        },
+        {
+          "id": "gemini-4-hydrogen-high",
+          "name": "Gemini 4 Hydrogen (High)",
+          "upstreamModelId": "gemini-4-hydrogen-high(high)"
+        },
+        {
+          "id": "gemini-4-hydrogen-medium",
+          "name": "Gemini 4 Hydrogen (Medium)",
+          "upstreamModelId": "gemini-4-hydrogen-medium(medium)"
+        },
+        {
+          "id": "gemini-4-hydrogen-low",
+          "name": "Gemini 4 Hydrogen (Low)",
+          "upstreamModelId": "gemini-4-hydrogen-low(low)"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen",
+          "upstreamModelId": "gemini-4-hydrogen-high(high)"
+        },
+        {
+          "id": "gemini-helium-low",
+          "name": "Gemini Helium (Low)",
+          "upstreamModelId": "gemini-helium-low(low)"
+        },
+        {
+          "id": "gemini-helium-medium",
+          "name": "Gemini Helium (Medium)",
+          "upstreamModelId": "gemini-helium-medium(medium)"
+        },
+        {
+          "id": "gemini-helium-high",
+          "name": "Gemini Helium (High)",
+          "upstreamModelId": "gemini-helium-high(high)"
+        },
+        {
+          "id": "gemini-helium-xhigh",
+          "name": "Gemini Helium (XHigh)",
+          "upstreamModelId": "gemini-helium-xhigh(xhigh)"
+        },
+        {
+          "id": "gemini-helium",
+          "name": "Gemini Helium",
+          "upstreamModelId": "gemini-helium-high(high)"
+        },
+        {
+          "id": "gemini-4-carbon-high",
+          "name": "Gemini 4 Carbon (High)",
+          "upstreamModelId": "gemini-4-carbon-high(high)"
+        },
+        {
+          "id": "gemini-4-carbon-medium",
+          "name": "Gemini 4 Carbon (Medium)",
+          "upstreamModelId": "gemini-4-carbon-medium(medium)"
+        },
+        {
+          "id": "gemini-4-carbon-low",
+          "name": "Gemini 4 Carbon (Low)",
+          "upstreamModelId": "gemini-4-carbon-low(low)"
+        },
+        {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "upstreamModelId": "gemini-4-carbon-high(high)"
+        },
         {
           "id": "gemini-4-argon-high",
           "name": "Gemini 4 Argon (High)",
@@ -350,6 +521,36 @@
           "id": "gemini-4-argon-low",
           "name": "Gemini 4 Argon (Low)",
           "upstreamModelId": "gemini-4-argon-low(low)"
+        },
+        {
+          "id": "gemini-4-argon",
+          "name": "Gemini 4 Argon",
+          "upstreamModelId": "gemini-4-argon-high(high)"
+        },
+        {
+          "id": "gemini-4-neon-xhigh",
+          "name": "Gemini 4 Neon (XHigh)",
+          "upstreamModelId": "gemini-4-neon-xhigh(xhigh)"
+        },
+        {
+          "id": "gemini-4-neon-high",
+          "name": "Gemini 4 Neon (High)",
+          "upstreamModelId": "gemini-4-neon-high(high)"
+        },
+        {
+          "id": "gemini-4-neon-medium",
+          "name": "Gemini 4 Neon (Medium)",
+          "upstreamModelId": "gemini-4-neon-medium(medium)"
+        },
+        {
+          "id": "gemini-4-neon-low",
+          "name": "Gemini 4 Neon (Low)",
+          "upstreamModelId": "gemini-4-neon-low(low)"
+        },
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "upstreamModelId": "gemini-4-neon-high(high)"
         },
         {
           "id": "gemini-3.8-flash-high",
@@ -417,6 +618,11 @@
           "upstreamModelId": "gemini-3.1-pro-low(low)"
         },
         {
+          "id": "claude-sonnet-5-5-max",
+          "name": "Claude Sonnet 5.5 (Max)",
+          "upstreamModelId": "claude-sonnet-5-5-max(max)"
+        },
+        {
           "id": "claude-sonnet-5-5-high",
           "name": "Claude Sonnet 5.5 (High)",
           "upstreamModelId": "claude-sonnet-5-5-high(high)"
@@ -434,7 +640,12 @@
         {
           "id": "claude-sonnet-5-5",
           "name": "Claude Sonnet 5.5 (Thinking)",
-          "upstreamModelId": "claude-sonnet-5-5-high(high)"
+          "upstreamModelId": "claude-sonnet-5-5-medium(medium)"
+        },
+        {
+          "id": "claude-opus-5-5-max",
+          "name": "Claude Opus 5.5 (Max)",
+          "upstreamModelId": "claude-opus-5-5-max(max)"
         },
         {
           "id": "claude-opus-5-5-high",
@@ -454,7 +665,7 @@
         {
           "id": "claude-opus-5-5",
           "name": "Claude Opus 5.5 (Thinking)",
-          "upstreamModelId": "claude-opus-5-5-high(high)"
+          "upstreamModelId": "claude-opus-5-5-medium(medium)"
         },
         {
           "id": "claude-sonnet-4-6",
@@ -488,11 +699,14 @@
       "oauth": {
         "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
         "tokenUrl": "https://oauth2.googleapis.com/token",
-        "userInfoUrl": "https://www.googleapis.com/oauth2/v1/userinfo",
+        "userInfoUrl": "https://www.googleapis.com/oauth2/v2/userinfo",
+        "codeChallengeMethod": "S256",
+        "eligibilityMode": "FULL_ELIGIBILITY_CHECK",
         "scopes": [
           "https://www.googleapis.com/auth/cloud-platform",
           "https://www.googleapis.com/auth/userinfo.email",
           "https://www.googleapis.com/auth/userinfo.profile",
+          "https://www.googleapis.com/auth/aicode",
           "https://www.googleapis.com/auth/cclog",
           "https://www.googleapis.com/auth/experimentsandconfigs"
         ],
@@ -500,7 +714,7 @@
         "apiVersion": "v1internal",
         "loadCodeAssistEndpoint": "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
         "onboardUserEndpoint": "https://cloudcode-pa.googleapis.com/v1internal:onboardUser",
-        "loadCodeAssistUserAgent": "antigravity/hub/2.24.0 darwin/arm64",
+        "loadCodeAssistUserAgent": "antigravity/hub/2.33.0 darwin/arm64",
         "refreshLeadMs": 300000
       }
     },
@@ -786,6 +1000,30 @@
         {
           "id": "auto:free",
           "name": "Auto Free (Zero Cost)"
+        },
+        {
+          "id": "deepseek-v4.1-flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "qwen4-35b-a3b",
+          "name": "Qwen4 35B A3B"
+        },
+        {
+          "id": "qwen4-max",
+          "name": "Qwen4 Max"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra"
+        },
+        {
+          "id": "minimax-m3.1-flash",
+          "name": "MiniMax M3.1 Flash"
         },
         {
           "id": "claude-opus-4.7",
@@ -1353,6 +1591,14 @@
           "name": "GPT OSS 120B"
         },
         {
+          "id": "inkling-2-small",
+          "name": "Inkling 2 Small"
+        },
+        {
+          "id": "qwen-3.8-27b",
+          "name": "Qwen 3.8 27B"
+        },
+        {
           "id": "zai-glm-4.7",
           "name": "ZAI GLM 4.7"
         },
@@ -1482,14 +1728,13 @@
         "format": "claude",
         "headers": {
           "Anthropic-Version": "2023-06-01",
-          "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+          "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
           "Anthropic-Dangerous-Direct-Browser-Access": "true",
-          "User-Agent": "claude-cli/2.1.280 (external, sdk-cli)",
+          "User-Agent": "claude-cli/2.1.337 (external, cli)",
           "X-App": "cli",
-          "X-Stainless-Helper-Method": "stream",
           "X-Stainless-Retry-Count": "0",
-          "X-Stainless-Runtime-Version": "v24.14.0",
-          "X-Stainless-Package-Version": "0.80.0",
+          "X-Stainless-Runtime-Version": "v26.12.1",
+          "X-Stainless-Package-Version": "0.128.0",
           "X-Stainless-Runtime": "node",
           "X-Stainless-Lang": "js",
           "X-Stainless-Arch": "arm64",
@@ -1509,9 +1754,23 @@
             "header": "Authorization",
             "scheme": "bearer"
           }
+        },
+        "retry": {
+          "502": {
+            "attempts": 1,
+            "delayMs": 0
+          }
         }
       },
       "models": [
+        {
+          "id": "claude-fable-5-2",
+          "name": "Claude Fable 5.2"
+        },
+        {
+          "id": "claude-opus-5-6",
+          "name": "Claude Opus 5.6"
+        },
         {
           "id": "claude-opus-5-5",
           "name": "Claude Opus 5.5"
@@ -1521,12 +1780,12 @@
           "name": "Claude Opus 5"
         },
         {
-          "id": "claude-fable-5-1",
-          "name": "Claude Fable 5.1"
-        },
-        {
           "id": "claude-fable-5",
           "name": "Claude Fable 5"
+        },
+        {
+          "id": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6"
         },
         {
           "id": "claude-sonnet-5-5",
@@ -1535,6 +1794,10 @@
         {
           "id": "claude-sonnet-5",
           "name": "Claude Sonnet 5"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5"
         },
         {
           "id": "claude-haiku-4-5-20251001",
@@ -1715,6 +1978,10 @@
           "name": "Qwen3.7 Plus (ClinePass)"
         }
       ],
+      "features": {
+        "usage": true,
+        "usageApikey": true
+      },
       "oauth": {
         "appBaseUrl": "https://app.cline.bot",
         "apiBaseUrl": "https://api.cline.bot",
@@ -1759,16 +2026,22 @@
           "kind": "systemone"
         },
         {
-          "id": "@cf/meta/llama-3.2-1b-instruct",
-          "name": "Llama 3.2 1B Instruct"
+          "id": "@cf/cloudflare/clef",
+          "name": "Clef",
+          "upstreamModelId": "clef",
+          "kind": "systemone"
         },
         {
-          "id": "@cf/meta/llama-3.2-3b-instruct",
-          "name": "Llama 3.2 3B Instruct"
+          "id": "@cf/cloudflare/clef-omni",
+          "name": "Clef Omni",
+          "upstreamModelId": "clef-omni",
+          "kind": "systemone"
         },
         {
-          "id": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
-          "name": "Llama 3.1 8B Instruct FP8 Fast"
+          "id": "@cf/cloudflare/clairic",
+          "name": "Clairic",
+          "upstreamModelId": "clairic",
+          "kind": "systemone"
         },
         {
           "id": "@cf/meta/llama-3.1-8b-instruct-awq",
@@ -1779,36 +2052,56 @@
           "name": "Mistral Small 3.1 24B Instruct"
         },
         {
-          "id": "@cf/meta/llama-3.1-70b-instruct-fp8-fast",
-          "name": "Llama 3.1 70B Instruct FP8 Fast"
-        },
-        {
           "id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
           "name": "Llama 3.3 70B Instruct FP8 Fast"
         },
         {
-          "id": "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
-          "name": "DeepSeek R1 Distill Qwen 32B"
+          "id": "@cf/meta/llama-4-scout-17b-16e-instruct",
+          "name": "Llama 4 Scout 17B Instruct"
+        },
+        {
+          "id": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "@cf/thinkingmachines/inkling-2-small",
+          "name": "Inkling 2 Small"
+        },
+        {
+          "id": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "@cf/google/gemma-4-26b-a4b-it",
+          "name": "Gemma 4 26B A4B IT"
         },
         {
           "id": "@cf/moonshotai/kimi-k2.5",
           "name": "Kimi K2.5"
         },
         {
-          "id": "@cf/moonshotai/kimi-k2.6",
-          "name": "Kimi K2.6"
-        },
-        {
           "id": "@cf/zai-org/glm-4.7-flash",
           "name": "GLM 4.7 Flash"
         },
         {
-          "id": "@cf/qwen/qwq-32b",
-          "name": "QwQ 32B"
+          "id": "@cf/zai-org/glm-5.3",
+          "name": "GLM 5.3"
+        },
+        {
+          "id": "@cf/openai/gpt-oss-120b",
+          "name": "GPT OSS 120B"
+        },
+        {
+          "id": "@cf/openai/gpt-oss-20b",
+          "name": "GPT OSS 20B"
         },
         {
           "id": "@cf/qwen/qwen2.5-coder-32b-instruct",
           "name": "Qwen 2.5 Coder 32B Instruct"
+        },
+        {
+          "id": "@cf/qwen/qwen3.8-27b",
+          "name": "Qwen 3.8 27B"
         },
         {
           "id": "@cf/black-forest-labs/flux-2-klein-9b",
@@ -1838,38 +2131,6 @@
         {
           "id": "@cf/black-forest-labs/flux-1-schnell",
           "name": "FLUX.1 Schnell",
-          "kind": "image"
-        },
-        {
-          "id": "@cf/bytedance/stable-diffusion-xl-lightning",
-          "name": "SDXL Lightning",
-          "kind": "image"
-        },
-        {
-          "id": "@cf/lykon/dreamshaper-8-lcm",
-          "name": "DreamShaper 8 LCM",
-          "kind": "image"
-        },
-        {
-          "id": "@cf/runwayml/stable-diffusion-v1-5-img2img",
-          "name": "Stable Diffusion v1.5 Img2Img",
-          "kind": "image",
-          "capabilities": [
-            "edit"
-          ]
-        },
-        {
-          "id": "@cf/runwayml/stable-diffusion-v1-5-inpainting",
-          "name": "Stable Diffusion v1.5 Inpainting",
-          "kind": "image",
-          "capabilities": [
-            "edit",
-            "mask"
-          ]
-        },
-        {
-          "id": "@cf/stabilityai/stable-diffusion-xl-base-1.0",
-          "name": "SDXL Base 1.0",
           "kind": "image"
         }
       ],
@@ -1922,8 +2183,108 @@
       },
       "models": [
         {
+          "id": "hy4std",
+          "name": "Hy4"
+        },
+        {
+          "id": "hy4flash-free",
+          "name": "Hy4 flash"
+        },
+        {
+          "id": "hy4flash",
+          "name": "Hy4 flash"
+        },
+        {
+          "id": "minimax-m4",
+          "name": "MiniMax-M4"
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek-V4.1-Flash"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM-5.4"
+        },
+        {
+          "id": "glm-5.3",
+          "name": "GLM-5.3"
+        },
+        {
+          "id": "glm-5.3-flash",
+          "name": "GLM-5.3-Flash"
+        },
+        {
           "id": "glm-5.2",
           "name": "GLM-5.2"
+        },
+        {
+          "id": "space-bunny",
+          "name": "Space-Bunny"
+        },
+        {
+          "id": "minimax-m3.1-flash",
+          "name": "MiniMax-M3.1-Flash"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi-K3.1-Pro"
+        },
+        {
+          "id": "kimi-k3-1",
+          "name": "Kimi-K3"
+        },
+        {
+          "id": "kimi-k2.8-preview",
+          "name": "Kimi-K2.8-Preview"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek-V4-Pro"
+        },
+        {
+          "id": "step-5",
+          "name": "Step-5"
+        },
+        {
+          "id": "mimo-v2.6-pro",
+          "name": "Xiaomi MiMo-V2.6-Pro"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "name": "Deepseek-V4-Flash"
+        },
+        {
+          "id": "deepseek-v3-2-volc",
+          "name": "DeepSeek-V3.2"
+        },
+        {
+          "id": "minimax-m2.5",
+          "name": "MiniMax-M2.5"
+        },
+        {
+          "id": "glm-5.0-turbo",
+          "name": "GLM-5.0-Turbo"
+        },
+        {
+          "id": "glm-4.6",
+          "name": "GLM-4.6"
+        },
+        {
+          "id": "glm-4.6v",
+          "name": "GLM-4.6V"
+        },
+        {
+          "id": "kimi-k2.5",
+          "name": "Kimi-K2.5"
+        },
+        {
+          "id": "kimi-k2-thinking",
+          "name": "Kimi-K2-Thinking"
+        },
+        {
+          "id": "hunyuan-chat",
+          "name": "Hunyuan-Turbos"
         },
         {
           "id": "glm-5.1",
@@ -1940,30 +2301,6 @@
         {
           "id": "hy4-preview",
           "name": "Hy4-Preview"
-        },
-        {
-          "id": "glm-5.3",
-          "name": "GLM-5.3"
-        },
-        {
-          "id": "glm-5.3-flash",
-          "name": "GLM-5.3-Flash"
-        },
-        {
-          "id": "kimi-k3-1",
-          "name": "Kimi-K3"
-        },
-        {
-          "id": "kimi-k2.8-preview",
-          "name": "Kimi-K2.8-Preview"
-        },
-        {
-          "id": "deepseek-v4-pro",
-          "name": "DeepSeek-V4-Pro"
-        },
-        {
-          "id": "deepseek-v4.1-flash",
-          "name": "DeepSeek-V4.1-Flash"
         }
       ],
       "features": {
@@ -2023,28 +2360,116 @@
       },
       "models": [
         {
+          "id": "hy4std",
+          "name": "Hy4"
+        },
+        {
+          "id": "hy4flash-free",
+          "name": "Hy4 flash"
+        },
+        {
+          "id": "hy4flash",
+          "name": "Hy4 flash"
+        },
+        {
+          "id": "minimax-m4",
+          "name": "MiniMax-M4"
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek-V4.1-Flash"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM-5.4"
+        },
+        {
+          "id": "glm-5.3",
+          "name": "GLM-5.3"
+        },
+        {
+          "id": "glm-5.3-flash",
+          "name": "GLM-5.3-Flash"
+        },
+        {
           "id": "glm-5.2",
           "name": "GLM-5.2"
         },
         {
-          "id": "glm-5.1",
-          "name": "GLM-5.1"
+          "id": "space-bunny",
+          "name": "Space-Bunny"
         },
         {
-          "id": "glm-5.0",
-          "name": "GLM-5.0"
+          "id": "minimax-m3.1-flash",
+          "name": "MiniMax-M3.1-Flash"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi-K3.1-Pro"
+        },
+        {
+          "id": "kimi-k3-1",
+          "name": "Kimi-K3"
+        },
+        {
+          "id": "kimi-k2.8-preview",
+          "name": "Kimi-K2.8-Preview"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek-V4-Pro"
+        },
+        {
+          "id": "step-5",
+          "name": "Step-5"
+        },
+        {
+          "id": "mimo-v2.6-pro",
+          "name": "Xiaomi MiMo-V2.6-Pro"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "name": "Deepseek-V4-Flash"
+        },
+        {
+          "id": "deepseek-v3-2-volc",
+          "name": "DeepSeek-V3.2"
+        },
+        {
+          "id": "minimax-m2.5",
+          "name": "MiniMax-M2.5"
         },
         {
           "id": "glm-5.0-turbo",
           "name": "GLM-5.0-Turbo"
         },
         {
-          "id": "glm-5v-turbo",
-          "name": "GLM-5v-Turbo"
+          "id": "glm-4.6",
+          "name": "GLM-4.6"
         },
         {
-          "id": "glm-4.7",
-          "name": "GLM-4.7"
+          "id": "glm-4.6v",
+          "name": "GLM-4.6V"
+        },
+        {
+          "id": "kimi-k2.5",
+          "name": "Kimi-K2.5"
+        },
+        {
+          "id": "kimi-k2-thinking",
+          "name": "Kimi-K2-Thinking"
+        },
+        {
+          "id": "hunyuan-chat",
+          "name": "Hunyuan-Turbos"
+        },
+        {
+          "id": "glm-5.1",
+          "name": "GLM-5.1"
+        },
+        {
+          "id": "glm-5v-turbo",
+          "name": "GLM-5v-Turbo"
         },
         {
           "id": "minimax-m3",
@@ -2063,24 +2488,8 @@
           "name": "Kimi-K2.6"
         },
         {
-          "id": "kimi-k2.5",
-          "name": "Kimi-K2.5"
-        },
-        {
           "id": "hy3-preview",
           "name": "Hy3 Preview"
-        },
-        {
-          "id": "deepseek-v4-pro",
-          "name": "DeepSeek-V4-Pro"
-        },
-        {
-          "id": "deepseek-v4.1-flash",
-          "name": "DeepSeek-V4.1-Flash"
-        },
-        {
-          "id": "deepseek-v3-2-volc",
-          "name": "DeepSeek-V3.2"
         }
       ],
       "features": {
@@ -2122,12 +2531,69 @@
         "format": "openai-responses",
         "headers": {
           "originator": "codex_cli_rs",
-          "User-Agent": "codex_cli_rs/0.159.0",
-          "version": "0.159.0"
+          "User-Agent": "codex_cli_rs/0.177.1",
+          "version": "0.177.1"
         },
         "forceStream": true
       },
       "models": [
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT 6.3 Astra",
+          "thinkingLevels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "persistent"
+          ]
+        },
+        {
+          "id": "gpt-6.3-astra[1m]",
+          "name": "GPT 6.3 Astra (extended context)",
+          "upstreamModelId": "gpt-6.3-astra",
+          "thinkingLevels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "persistent"
+          ]
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT 6.2 Sol",
+          "thinkingLevels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "id": "gpt-6.2-sol[1m]",
+          "name": "GPT 6.2 Sol (extended context)",
+          "upstreamModelId": "gpt-6.2-sol",
+          "thinkingLevels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "name": "GPT 6.2 Astra"
+        },
+        {
+          "id": "gpt-6.2-astra[1m]",
+          "name": "GPT 6.2 Astra (extended context)",
+          "upstreamModelId": "gpt-6.2-astra"
+        },
         {
           "id": "gpt-6.1-sol",
           "name": "GPT 6.1 Sol",
@@ -2291,6 +2757,26 @@
           ]
         },
         {
+          "id": "gpt-image-2.6-flare",
+          "name": "GPT Image 2.6 Flare",
+          "kind": "image",
+          "capabilities": [
+            "text2img",
+            "edit",
+            "multiImage"
+          ]
+        },
+        {
+          "id": "gpt-image-2.6-sunburst",
+          "name": "GPT Image 2.6 Sunburst",
+          "kind": "image",
+          "capabilities": [
+            "text2img",
+            "edit",
+            "multiImage"
+          ]
+        },
+        {
           "id": "gpt-image-2",
           "name": "GPT Image 2",
           "kind": "image",
@@ -2443,7 +2929,7 @@
         "format": "commandcode",
         "headers": {
           "User-Agent": "cli",
-          "x-command-code-version": "1.88.0",
+          "x-command-code-version": "1.96.1",
           "x-cli-environment": "production",
           "x-cli-surface": "cli",
           "x-taste-learning": "false"
@@ -2478,6 +2964,10 @@
         {
           "id": "moonshotai/Kimi-K2.5",
           "name": "Kimi K2.5"
+        },
+        {
+          "id": "zai-org/GLM-5.4",
+          "name": "GLM 5.4"
         },
         {
           "id": "zai-org/GLM-5.2",
@@ -2542,12 +3032,21 @@
         {
           "id": "nvidia/nemotron-3-ultra-550b-a55b",
           "name": "Nemotron 3 Ultra"
+        },
+        {
+          "id": "google/gemini-4-carbon",
+          "name": "Gemini 4 Carbon"
+        },
+        {
+          "id": "claude-fable-5-2",
+          "name": "Claude Fable 5.2"
         }
       ],
       "features": {
         "usage": true,
         "usageApikey": true
-      }
+      },
+      "passthroughModels": true
     },
     {
       "id": "coqui",
@@ -2596,6 +3095,34 @@
         {
           "id": "default",
           "name": "Auto (Server Picks)"
+        },
+        {
+          "id": "grok-4.7",
+          "name": "Grok 4.7"
+        },
+        {
+          "id": "grok-4.6",
+          "name": "Grok 4.6"
+        },
+        {
+          "id": "grok-4.5",
+          "name": "Grok 4.5"
+        },
+        {
+          "id": "grok-4",
+          "name": "Grok 4"
+        },
+        {
+          "id": "grok-3",
+          "name": "Grok 3"
+        },
+        {
+          "id": "grok-composer-2.5",
+          "name": "Grok Composer 2.5"
+        },
+        {
+          "id": "grok-composer-2",
+          "name": "Grok Composer 2"
         },
         {
           "id": "claude-4.5-opus-high-thinking",
@@ -2758,6 +3285,154 @@
         "stt"
       ],
       "authType": "apikey"
+    },
+    {
+      "id": "deeprelay",
+      "priority": 124,
+      "alias": "deeprelay",
+      "aliases": [
+        "dr",
+        "relay"
+      ],
+      "uiAlias": "dr",
+      "display": {
+        "name": "DeepRelay",
+        "icon": "hub",
+        "color": "#4CC6F2",
+        "textIcon": "DR",
+        "website": "https://deeprelay.ai",
+        "notice": {
+          "text": "DeepRelay gateway (deeprelay_* keys, api.deeprelay.ai): pay-per-token access to DeepSeek, Kimi, GLM, Qwen, MiniMax and more over the OpenAI, Anthropic and Responses wires. GET /v1/models lists exactly what your key can call.",
+          "apiKeyUrl": "https://deeprelay.ai"
+        }
+      },
+      "category": "apikey",
+      "transport": {
+        "baseUrl": "https://api.deeprelay.ai/v1/chat/completions",
+        "validateUrl": "https://api.deeprelay.ai/v1/models",
+        "auth": {
+          "combined": true,
+          "header": "Authorization",
+          "scheme": "bearer"
+        }
+      },
+      "transports": [
+        {
+          "baseUrl": "https://api.deeprelay.ai/v1/chat/completions",
+          "format": "openai",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        },
+        {
+          "baseUrl": "https://api.deeprelay.ai/v1/messages",
+          "format": "claude",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer",
+            "anthropicVersion": true
+          }
+        },
+        {
+          "baseUrl": "https://api.deeprelay.ai/v1/responses",
+          "format": "openai-responses",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        }
+      ],
+      "models": [
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4"
+        },
+        {
+          "id": "deepseek-v4.1-flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek V4 Pro"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "kimi-k3",
+          "name": "Kimi K3"
+        },
+        {
+          "id": "glm-5.3",
+          "name": "GLM 5.3"
+        },
+        {
+          "id": "glm-5.3-flash",
+          "name": "GLM 5.3 Flash"
+        },
+        {
+          "id": "glm-5.2",
+          "name": "GLM 5.2"
+        },
+        {
+          "id": "qwen3.8-max",
+          "name": "Qwen 3.8 Max"
+        },
+        {
+          "id": "qwen3.8-flash",
+          "name": "Qwen 3.8 Flash"
+        },
+        {
+          "id": "qwen3.7-max",
+          "name": "Qwen 3.7 Max"
+        },
+        {
+          "id": "qwen3.7-plus",
+          "name": "Qwen 3.7 Plus"
+        },
+        {
+          "id": "qwen3.6-plus",
+          "name": "Qwen 3.6 Plus"
+        },
+        {
+          "id": "qwen3.5-9b",
+          "name": "Qwen 3.5 9B"
+        },
+        {
+          "id": "minimax-m3.1-flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
+          "id": "muse-spark-open-816b-a42b",
+          "name": "Muse Spark Open 816B-A42B"
+        },
+        {
+          "id": "muse-glimmer-30b",
+          "name": "Muse Glimmer 30B"
+        },
+        {
+          "id": "gpt-oss-120b",
+          "name": "GPT-OSS 120B"
+        }
+      ],
+      "features": {
+        "usage": true,
+        "usageApikey": true
+      },
+      "passthroughModels": true,
+      "authType": "apikey",
+      "authModes": [
+        "apikey"
+      ]
     },
     {
       "id": "deepseek",
@@ -2938,6 +3613,25 @@
       "authType": "cookie"
     },
     {
+      "id": "desearch",
+      "alias": "desearch",
+      "display": {
+        "name": "Desearch",
+        "icon": "search",
+        "color": "#1E4094",
+        "textIcon": "DS",
+        "website": "https://desearch.ai",
+        "notice": {
+          "apiKeyUrl": "https://console.desearch.ai/"
+        }
+      },
+      "category": "apikey",
+      "serviceKinds": [
+        "webSearch"
+      ],
+      "authType": "apikey"
+    },
+    {
       "id": "edge-tts",
       "alias": "edge-tts",
       "display": {
@@ -2971,6 +3665,11 @@
         {
           "id": "scribe_v1",
           "name": "Scribe v1",
+          "kind": "stt"
+        },
+        {
+          "id": "scribe_v3",
+          "name": "Scribe v3",
           "kind": "stt"
         },
         {
@@ -3097,6 +3796,22 @@
           "name": "DeepSeek V4 Pro"
         },
         {
+          "id": "Amazon-FMR/Ergo",
+          "name": "Amazon Ergo"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "moonshotai/Kimi-K3.1-Pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "Qwen/Qwen4-35B-A3B",
+          "name": "Qwen4 35B A3B"
+        },
+        {
           "id": "deepseek-ai/DeepSeek-V4-Flash",
           "name": "DeepSeek V4 Flash"
         },
@@ -3167,6 +3882,18 @@
           "name": "DeepSeek V3.1"
         },
         {
+          "id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "accounts/fireworks/models/kimi-k3p1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "accounts/fireworks/models/minimax-m3p1-flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
           "id": "accounts/fireworks/models/llama-v3p3-70b-instruct",
           "name": "Llama 3.3 70B"
         },
@@ -3210,7 +3937,7 @@
       "priority": 50,
       "alias": "gemini",
       "display": {
-        "name": "Gemini",
+        "name": "Gemini (AI Studio)",
         "icon": "diamond",
         "color": "#4285F4",
         "textIcon": "GE",
@@ -3235,6 +3962,22 @@
         }
       },
       "models": [
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen"
+        },
+        {
+          "id": "gemini-helium",
+          "name": "Gemini Helium"
+        },
+        {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon"
+        },
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon"
+        },
         {
           "id": "gemini-4-argon",
           "name": "Gemini 4 Argon"
@@ -3341,6 +4084,11 @@
         {
           "id": "gemini-2.5-flash-native-audio-preview-09-17",
           "name": "Gemini Live Transcription (Realtime)",
+          "kind": "stt"
+        },
+        {
+          "id": "gemini-3.5-transcribe-live",
+          "name": "Gemini 3.5 Transcribe Live",
           "kind": "stt"
         },
         {
@@ -3570,12 +4318,40 @@
           "name": "GPT-6.1 Sol"
         },
         {
-          "id": "claude-fable-5",
-          "name": "Claude Fable 5"
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra"
         },
         {
-          "id": "claude-fable-5.1",
-          "name": "Claude Fable 5.1"
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra"
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra"
+        },
+        {
+          "id": "mai-code-2",
+          "name": "MAI Code 2"
+        },
+        {
+          "id": "mai-code-2-flash",
+          "name": "MAI Code 2 Flash"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "grok-4.7",
+          "name": "Grok 4.7"
+        },
+        {
+          "id": "claude-fable-5",
+          "name": "Claude Fable 5"
         },
         {
           "id": "claude-haiku-4.5",
@@ -3754,6 +4530,10 @@
       ],
       "models": [
         {
+          "id": "glm-5.4",
+          "name": "GLM 5.4"
+        },
+        {
           "id": "glm-5.3",
           "name": "GLM 5.3"
         },
@@ -3827,6 +4607,10 @@
         "headers": {}
       },
       "models": [
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4"
+        },
         {
           "id": "glm-5.3",
           "name": "GLM 5.3"
@@ -4108,6 +4892,10 @@
         {
           "id": "llama-3.3-70b-versatile",
           "name": "Llama 3.3 70B"
+        },
+        {
+          "id": "qwen/qwen3.8-27b",
+          "name": "Qwen 3.8 27B"
         },
         {
           "id": "meta-llama/llama-4-maverick-17b-128e-instruct",
@@ -4541,7 +5329,8 @@
       },
       "category": "apikey",
       "serviceKinds": [
-        "webFetch"
+        "webFetch",
+        "webSearch"
       ],
       "authType": "apikey"
     },
@@ -4572,6 +5361,22 @@
         {
           "id": "kilo-auto/free",
           "name": "Kilo Auto Free"
+        },
+        {
+          "id": "prime-intellect/intellect-4:free",
+          "name": "INTELLECT-4 (Free)"
+        },
+        {
+          "id": "recursive/flint-v1.1:free",
+          "name": "Flint v1.1 (Free)"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-super-vl:free",
+          "name": "Nemotron 3.5 Super VL (Free)"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-lightning:free",
+          "name": "Nemotron 3.5 Lightning (Free)"
         },
         {
           "id": "nvidia/nemotron-3-super-120b-a12b:free",
@@ -4836,6 +5641,14 @@
           "name": "Kimi K3 (Code)"
         },
         {
+          "id": "k3.1-pro",
+          "name": "Kimi K3.1 Pro (Code)"
+        },
+        {
+          "id": "k3.1-pro-highspeed",
+          "name": "Kimi K3.1 Pro Highspeed (Code)"
+        },
+        {
           "id": "kimi-for-coding",
           "name": "Kimi for Coding"
         },
@@ -4909,9 +5722,7 @@
         "format": "kiro",
         "headers": {
           "Content-Type": "application/json",
-          "Accept": "application/vnd.amazon.eventstream",
-          "User-Agent": "AWS-SDK-JS/3.0.0 kiro-ide/1.0.0",
-          "X-Amz-User-Agent": "aws-sdk-js/3.0.0 kiro-ide/1.0.0"
+          "Accept": "application/vnd.amazon.eventstream"
         },
         "retry": {
           "429": 0
@@ -5205,6 +6016,26 @@
           "name": "GPT-5.5 (LLM7)"
         },
         {
+          "id": "ergo",
+          "name": "Amazon Ergo (LLM7)"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4 (LLM7)"
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra (LLM7)"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro (LLM7)"
+        },
+        {
+          "id": "minimax-m3.1-flash",
+          "name": "MiniMax M3.1 Flash (LLM7)"
+        },
+        {
           "id": "claude-opus-5",
           "name": "Claude Opus 5 (LLM7)"
         },
@@ -5332,8 +6163,27 @@
       ],
       "models": [
         {
+          "id": "MiniMax-M3.1-Flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
           "id": "MiniMax-M3",
           "name": "MiniMax M3",
+          "targetFormat": "claude"
+        },
+        {
+          "id": "MiniMax-M4",
+          "name": "MiniMax M4",
+          "targetFormat": "claude"
+        },
+        {
+          "id": "MiniMax-M4-Highspeed",
+          "name": "MiniMax M4 Highspeed",
+          "targetFormat": "claude"
+        },
+        {
+          "id": "DeepSeek-Flash",
+          "name": "DeepSeek Flash",
           "targetFormat": "claude"
         },
         {
@@ -5404,7 +6254,8 @@
         "imageToText",
         "webSearch",
         "tts"
-      ]
+      ],
+      "passthroughModels": true
     },
     {
       "id": "minimax-cn",
@@ -5469,8 +6320,27 @@
       ],
       "models": [
         {
+          "id": "MiniMax-M3.1-Flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
           "id": "MiniMax-M3",
           "name": "MiniMax M3",
+          "targetFormat": "claude"
+        },
+        {
+          "id": "MiniMax-M4",
+          "name": "MiniMax M4",
+          "targetFormat": "claude"
+        },
+        {
+          "id": "MiniMax-M4-Highspeed",
+          "name": "MiniMax M4 Highspeed",
+          "targetFormat": "claude"
+        },
+        {
+          "id": "DeepSeek-Flash",
+          "name": "DeepSeek Flash",
           "targetFormat": "claude"
         },
         {
@@ -5571,6 +6441,14 @@
           "name": "MiniMax M3.1 Flash Preview"
         },
         {
+          "id": "MiniMax-M4",
+          "name": "MiniMax M4"
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
           "id": "MiniMax-M3",
           "name": "MiniMax M3"
         },
@@ -5634,6 +6512,14 @@
           "name": "MiniMax M3.1 Flash Preview"
         },
         {
+          "id": "MiniMax-M4",
+          "name": "MiniMax M4"
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
           "id": "MiniMax-M3",
           "name": "MiniMax M3"
         },
@@ -5686,7 +6572,19 @@
       "models": [
         {
           "id": "mistral-large-latest",
-          "name": "Mistral Large 3"
+          "name": "Mistral Large 4"
+        },
+        {
+          "id": "mistral-5-nano",
+          "name": "Mistral 5 Nano (Preview)"
+        },
+        {
+          "id": "mistral-5-flash",
+          "name": "Mistral 5 Flash (Preview)"
+        },
+        {
+          "id": "zai-glm-5-4",
+          "name": "GLM 5.4"
         },
         {
           "id": "codestral-latest",
@@ -5775,6 +6673,22 @@
         {
           "id": "morph-dsv4flash",
           "name": "DeepSeek V4 Flash (Morph)"
+        },
+        {
+          "id": "morph-ergo",
+          "name": "Amazon Ergo (Morph)"
+        },
+        {
+          "id": "morph-dsv41flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214 (Morph)"
+        },
+        {
+          "id": "morph-kimik31",
+          "name": "Kimi K3.1 Pro (Morph)"
+        },
+        {
+          "id": "morph-qwen4-35b-a3b",
+          "name": "Qwen4 35B A3B (Morph)"
         }
       ],
       "authType": "apikey",
@@ -5849,6 +6763,30 @@
         {
           "id": "muse-spark-1.3",
           "name": "Muse Spark 1.3",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
+          "id": "muse-ember-1.1",
+          "name": "Muse Ember 1.1",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
+          "id": "muse-ember-1.0",
+          "name": "Muse Ember 1.0",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
+          "id": "muse-wonder-1.0",
+          "name": "Muse Wonder 1.0",
           "targetFormat": "openai-responses",
           "supportedFormats": [
             "openai-responses"
@@ -6158,9 +7096,76 @@
       "category": "freeTier",
       "transport": {
         "baseUrl": "https://integrate.api.nvidia.com/v1/chat/completions",
-        "validateUrl": "https://integrate.api.nvidia.com/v1/models"
+        "validateUrl": "https://integrate.api.nvidia.com/v1/models",
+        "quirks": {
+          "dropClientMetadata": true,
+          "forceNonEmptyContentModels": [
+            "nvidia/nemotron-3.5-lightning-30b-a3b"
+          ]
+        },
+        "timeoutMs": 90000
       },
       "models": [
+        {
+          "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "name": "Nemotron 3.5 Lightning"
+        },
+        {
+          "id": "qwen/qwen4-35b-a3b",
+          "name": "Qwen4 35B A3B"
+        },
+        {
+          "id": "stepfun-ai/step-5-preview",
+          "name": "Step 5 Preview"
+        },
+        {
+          "id": "thinkingmachines/inkling-2-mini",
+          "name": "Inkling 2 Mini"
+        },
+        {
+          "id": "thinkingmachines/inkling-2-small",
+          "name": "Inkling 2 Small"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "name": "Nemotron 3.5 Super VL 120B"
+        },
+        {
+          "id": "moonshotai/kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "z-ai/glm-5.3-flash",
+          "name": "GLM 5.3 Flash"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-bolt-e4b",
+          "name": "Nemotron 3.5 Bolt"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "name": "Nemotron 3 Nano Omni"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "name": "Nemotron 3 Ultra"
+        },
+        {
+          "id": "poolside/laguna-xs-2.1",
+          "name": "Laguna XS 2.1"
+        },
+        {
+          "id": "meta/llama-guard-4-12b",
+          "name": "Llama Guard 4 12B"
+        },
+        {
+          "id": "nvidia/riva-translate-4b-instruct-v2",
+          "name": "Riva Translate 4B v2"
+        },
+        {
+          "id": "meta/llama-3.3-70b-instruct",
+          "name": "Llama 3.3 70B Instruct"
+        },
         {
           "id": "minimaxai/minimax-m2.7",
           "name": "MiniMax M2.7"
@@ -6168,6 +7173,10 @@
         {
           "id": "minimaxai/minimax-m3",
           "name": "MiniMax M3"
+        },
+        {
+          "id": "minimaxai/minimax-m3.1-flash",
+          "name": "MiniMax M3.1 Flash"
         },
         {
           "id": "z-ai/glm-5.2",
@@ -6186,12 +7195,43 @@
           "name": "Kimi K2.6"
         },
         {
-          "id": "nvidia/nemotron-3-ultra-550b-a55b",
-          "name": "Nemotron 3 Ultra"
+          "id": "nvidia/nemotron-3.5-embed-8b",
+          "name": "Nemotron 3.5 Embed 8B",
+          "kind": "embedding"
         },
         {
-          "id": "nvidia/nv-embedqa-e5-v5",
-          "name": "NV EmbedQA E5 v5",
+          "id": "nvidia/nemotron-3.5-embed-1b",
+          "name": "Nemotron 3.5 Embed 1B",
+          "kind": "embedding"
+        },
+        {
+          "id": "nvidia/nemotron-3-embed-1b",
+          "name": "Nemotron 3 Embed 1B",
+          "kind": "embedding"
+        },
+        {
+          "id": "nvidia/nv-embedqa-mistral-7b-v2",
+          "name": "NV EmbedQA Mistral 7B v2",
+          "kind": "embedding"
+        },
+        {
+          "id": "nvidia/embed-qa-4",
+          "name": "Embed QA 4",
+          "kind": "embedding"
+        },
+        {
+          "id": "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1",
+          "name": "Llama 3.2 Nemoretriever 1B VLM Embed v1",
+          "kind": "embedding"
+        },
+        {
+          "id": "nvidia/llama-3.2-nv-embedqa-1b-v1",
+          "name": "Llama 3.2 NV EmbedQA 1B v1",
+          "kind": "embedding"
+        },
+        {
+          "id": "nvidia/nvclip",
+          "name": "NVCLIP",
           "kind": "embedding"
         },
         {
@@ -6246,6 +7286,30 @@
         {
           "id": "gpt-oss:120b",
           "name": "GPT OSS 120B"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4"
+        },
+        {
+          "id": "ergo",
+          "name": "Amazon Ergo"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "deepseek-v4.1-flash:1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "minimax-m3.1-flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
+          "id": "inkling-2-small",
+          "name": "Inkling 2 Small"
         },
         {
           "id": "kimi-k2.5",
@@ -6950,6 +8014,30 @@
           "name": "GPT-5.5"
         },
         {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra"
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra"
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra"
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1 Sol"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna"
+        },
+        {
           "id": "gpt-5.4",
           "name": "GPT-5.4"
         },
@@ -7188,18 +8276,18 @@
         "textIcon": "OC",
         "website": "https://opencode.ai/auth",
         "notice": {
-          "text": "OpenCode Go subscription: $5/mo (then 10/mo). Access to Kimi, GLM, Qwen, MiMo, MiniMax models.",
+          "text": "OpenCode Go subscription: $5/mo (then 10/mo). Sign in with your OpenCode Console account or paste an API key.",
           "apiKeyUrl": "https://opencode.ai/auth"
         }
       },
       "category": "apikey",
       "transport": {
-        "baseUrl": "https://opencode.ai/zen/go/v1/chat/completions",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1/chat/completions",
         "headers": {}
       },
       "transports": [
         {
-          "baseUrl": "https://opencode.ai/zen/go/v1/chat/completions",
+          "baseUrl": "https://opencode.ai/inference/go/openai/v1/chat/completions",
           "format": "openai",
           "auth": {
             "combined": true,
@@ -7208,17 +8296,18 @@
           }
         },
         {
-          "baseUrl": "https://opencode.ai/zen/go/v1/messages",
+          "baseUrl": "https://opencode.ai/inference/go/anthropic/v1/messages",
           "format": "claude",
           "auth": {
             "combined": true,
             "header": "x-api-key",
             "scheme": "raw",
             "anthropicVersion": true
-          }
+          },
+          "thinkingFormat": "claude-adaptive"
         },
         {
-          "baseUrl": "https://opencode.ai/zen/go/v1/responses",
+          "baseUrl": "https://opencode.ai/inference/go/openai/v1/responses",
           "format": "openai-responses",
           "auth": {
             "combined": true,
@@ -7232,6 +8321,57 @@
         {
           "id": "deepseek-flash",
           "name": "DeepSeek Flash",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "step-5",
+          "name": "Step 5",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "minimax-m4",
+          "name": "MiniMax M4",
+          "supportedFormats": [
+            "openai",
+            "claude"
+          ]
+        },
+        {
+          "id": "qwen4-max",
+          "name": "Qwen4 Max",
+          "targetFormat": "claude",
+          "supportedFormats": [
+            "claude"
+          ]
+        },
+        {
+          "id": "deepseek-v4.1-flash-fast",
+          "name": "DeepSeek V4.1 Flash Fast",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "glm-5.3-fast",
+          "name": "GLM 5.3 Fast",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "kimi-k3.1-pro-fast",
+          "name": "Kimi K3.1 Pro Fast",
           "supportedFormats": [
             "openai"
           ]
@@ -7540,6 +8680,14 @@
           ]
         },
         {
+          "id": "muse-ember-1.1",
+          "name": "Muse Ember 1.1",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
           "id": "muse-spark-1.2-contributor",
           "name": "Muse Spark 1.2 Contributor",
           "targetFormat": "openai-responses",
@@ -7562,13 +8710,38 @@
           "supportedFormats": [
             "claude"
           ]
+        },
+        {
+          "id": "jev-1.14",
+          "name": "Jev 1.14",
+          "kind": "systemone"
         }
       ],
       "features": {
         "usage": true,
         "usageApikey": true
       },
-      "passthroughModels": true
+      "serviceKinds": [
+        "llm",
+        "systemone"
+      ],
+      "oauth": {
+        "clientId": "opencode-cli",
+        "server": "https://opencode.ai/console",
+        "deviceCodeUrl": "https://opencode.ai/console/auth/device/code",
+        "tokenUrl": "https://opencode.ai/console/auth/device/token",
+        "refreshUrl": "https://opencode.ai/console/auth/device/token",
+        "refresh": {
+          "encoding": "json"
+        },
+        "refreshLeadMs": 300000,
+        "userAgent": "opencode/1.18.31"
+      },
+      "passthroughModels": true,
+      "authModes": [
+        "oauth",
+        "apikey"
+      ]
     },
     {
       "id": "opencode-zen",
@@ -7585,7 +8758,7 @@
         "textIcon": "OZ",
         "website": "https://opencode.ai/auth",
         "notice": {
-          "text": "OpenCode Zen PAYG: pay-as-you-go, key from https://opencode.ai/auth. Same models as Zen: paid + free tiers on the fast lane.",
+          "text": "OpenCode Zen PAYG: pay-as-you-go. Sign in with your OpenCode Console account or paste a key from https://opencode.ai/auth.",
           "apiKeyUrl": "https://opencode.ai/auth"
         }
       },
@@ -7628,13 +8801,6 @@
         {
           "id": "claude-fable-5",
           "name": "Claude Fable 5",
-          "supportedFormats": [
-            "claude"
-          ]
-        },
-        {
-          "id": "claude-fable-5-1",
-          "name": "Claude Fable 5.1",
           "supportedFormats": [
             "claude"
           ]
@@ -7761,6 +8927,30 @@
         {
           "id": "gpt-6-astra",
           "name": "GPT 6 Astra",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
+          "id": "muse-ember-1.1",
+          "name": "Muse Ember 1.1",
+          "targetFormat": "openai-responses",
+          "supportedFormats": [
+            "openai-responses"
+          ]
+        },
+        {
+          "id": "grok-4.7",
+          "name": "Grok 4.7",
           "targetFormat": "openai-responses",
           "supportedFormats": [
             "openai-responses"
@@ -7981,6 +9171,34 @@
           ]
         },
         {
+          "id": "amazon-ergo-1.0",
+          "name": "Amazon Ergo 1.0",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "deepseek-v4.1-flash-fast",
+          "name": "DeepSeek V4.1 Flash Fast",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "glm-5.3-fast",
+          "name": "GLM 5.3 Fast",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
+          "id": "kimi-k3.1-pro-fast",
+          "name": "Kimi K3.1 Pro Fast",
+          "supportedFormats": [
+            "openai"
+          ]
+        },
+        {
           "id": "deepseek-v4-pro",
           "name": "DeepSeek V4 Pro",
           "supportedFormats": [
@@ -8176,7 +9394,238 @@
         "llm",
         "systemone"
       ],
-      "passthroughModels": true
+      "oauth": {
+        "clientId": "opencode-cli",
+        "server": "https://opencode.ai/console",
+        "deviceCodeUrl": "https://opencode.ai/console/auth/device/code",
+        "tokenUrl": "https://opencode.ai/console/auth/device/token",
+        "refreshUrl": "https://opencode.ai/console/auth/device/token",
+        "refresh": {
+          "encoding": "json"
+        },
+        "refreshLeadMs": 300000,
+        "userAgent": "opencode/1.18.31"
+      },
+      "passthroughModels": true,
+      "authModes": [
+        "oauth",
+        "apikey"
+      ]
+    },
+    {
+      "id": "opendesign-go",
+      "priority": 118,
+      "alias": "opendesign-go",
+      "aliases": [
+        "odg",
+        "opendesign"
+      ],
+      "uiAlias": "odg",
+      "display": {
+        "name": "OpenDesign Go",
+        "icon": "design_services",
+        "color": "#733CEB",
+        "textIcon": "OD",
+        "website": "https://go.open-design.ai",
+        "notice": {
+          "text": "OpenDesign Go subscription (Go: $8 first month, then $10/mo). Sign in once to get the runtime and quota keys, or paste an API key. One key reaches DeepSeek, GLM, Kimi, MiMo, Qwen, GPT, Claude, Gemini and Grok over the OpenAI, Anthropic and Responses wires.",
+          "apiKeyUrl": "https://open-design.ai/cloud/api-keys"
+        }
+      },
+      "category": "apikey",
+      "transport": {
+        "baseUrl": "https://amr-link.open-design.ai/v1/chat/completions",
+        "validateUrl": "https://amr-link.open-design.ai/v1/models",
+        "quirks": {
+          "reasoningAliasFields": true
+        },
+        "auth": {
+          "combined": true,
+          "header": "Authorization",
+          "scheme": "bearer"
+        },
+        "timeoutMs": 180000,
+        "retry": {
+          "502": {
+            "attempts": 1,
+            "delayMs": 2000
+          }
+        }
+      },
+      "transports": [
+        {
+          "baseUrl": "https://amr-link.open-design.ai/v1/chat/completions",
+          "format": "openai",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        },
+        {
+          "baseUrl": "https://amr-link.open-design.ai/v1/messages",
+          "format": "claude",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer",
+            "anthropicVersion": true
+          }
+        },
+        {
+          "baseUrl": "https://amr-link.open-design.ai/v1/responses",
+          "format": "openai-responses",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        }
+      ],
+      "models": [
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek V4 Pro"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "name": "DeepSeek V4 Flash"
+        },
+        {
+          "id": "deepseek-v4-flash-vision-exp",
+          "name": "DeepSeek V4 Flash Vision (Exp)"
+        },
+        {
+          "id": "glm-5.3-flashx",
+          "name": "GLM-5.3 Flash-X"
+        },
+        {
+          "id": "glm-5.3-flash",
+          "name": "GLM-5.3 Flash"
+        },
+        {
+          "id": "glm-5.2",
+          "name": "GLM-5.2"
+        },
+        {
+          "id": "kimi-k3",
+          "name": "Kimi K3"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "name": "Kimi K2.7 Code"
+        },
+        {
+          "id": "mimo-v2.6-flash",
+          "name": "MiMo V2.6 Flash"
+        },
+        {
+          "id": "mimo-v2.6-pro",
+          "name": "MiMo V2.6 Pro"
+        },
+        {
+          "id": "qwen3.7-max",
+          "name": "Qwen3.7 Max"
+        },
+        {
+          "id": "hy4-preview",
+          "name": "Hy4 Preview"
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT 6.1 Sol"
+        },
+        {
+          "id": "gpt-6-sol",
+          "name": "GPT 6 Sol"
+        },
+        {
+          "id": "gpt-6-astra",
+          "name": "GPT 6 Astra"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT 6 Luna"
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "name": "GPT 5.6 Terra"
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "name": "GPT 5.6 Sol"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "name": "GPT 5.6 Luna"
+        },
+        {
+          "id": "claude-opus-5.5",
+          "name": "Claude Opus 5.5"
+        },
+        {
+          "id": "claude-opus-5",
+          "name": "Claude Opus 5"
+        },
+        {
+          "id": "claude-opus-4.8",
+          "name": "Claude Opus 4.8"
+        },
+        {
+          "id": "claude-sonnet-5.5",
+          "name": "Claude Sonnet 5.5"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "name": "Claude Sonnet 5"
+        },
+        {
+          "id": "claude-haiku-5.5",
+          "name": "Claude Haiku 5.5"
+        },
+        {
+          "id": "claude-fable-5.1",
+          "name": "Claude Fable 5.1"
+        },
+        {
+          "id": "claude-fable-5",
+          "name": "Claude Fable 5"
+        },
+        {
+          "id": "gemini-3.8-flash",
+          "name": "Gemini 3.8 Flash"
+        },
+        {
+          "id": "gemini-3.7-flash",
+          "name": "Gemini 3.7 Flash"
+        },
+        {
+          "id": "grok-4.7",
+          "name": "Grok 4.7"
+        },
+        {
+          "id": "grok-4.6",
+          "name": "Grok 4.6"
+        },
+        {
+          "id": "grok-4.5",
+          "name": "Grok 4.5"
+        }
+      ],
+      "features": {
+        "usage": true,
+        "usageApikey": true
+      },
+      "passthroughModels": true,
+      "authType": "apikey",
+      "authModes": [
+        "oauth",
+        "apikey"
+      ]
     },
     {
       "id": "openrouter",
@@ -8239,6 +9688,16 @@
           "kind": "embedding"
         },
         {
+          "id": "elevenlabs/eleven-v4-turbo",
+          "name": "Eleven v4 Turbo (via OpenRouter)",
+          "kind": "tts"
+        },
+        {
+          "id": "fish-audio/drama-3",
+          "name": "Fish Audio Drama 3 (via OpenRouter)",
+          "kind": "tts"
+        },
+        {
           "id": "openai/gpt-4o-mini-tts",
           "name": "GPT-4o Mini TTS",
           "kind": "tts"
@@ -8294,6 +9753,10 @@
           "kind": "systemone"
         }
       ],
+      "features": {
+        "usage": true,
+        "usageApikey": true
+      },
       "serviceKinds": [
         "llm",
         "embedding",
@@ -8757,6 +10220,137 @@
       ]
     },
     {
+      "id": "qwencloud",
+      "priority": 118,
+      "alias": "qwencloud",
+      "aliases": [
+        "qc",
+        "qctp",
+        "qwen-cloud"
+      ],
+      "uiAlias": "qc",
+      "display": {
+        "name": "QwenCloud",
+        "icon": "cloud",
+        "color": "#8B3DFE",
+        "textIcon": "QC",
+        "website": "https://www.qwencloud.com",
+        "notice": {
+          "text": "QwenCloud Token Plan subscription. Plan keys start with sk-sp- and only work on the token-plan endpoint; pay-as-you-go keys (sk-) belong to the regional QwenCloud endpoints.",
+          "apiKeyUrl": "https://home.qwencloud.com/api-keys"
+        }
+      },
+      "category": "apikey",
+      "transport": {
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+        "validateUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/models",
+        "quirks": {
+          "preserveCacheControl": true
+        }
+      },
+      "transports": [
+        {
+          "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+          "format": "openai",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        },
+        {
+          "baseUrl": "https://token-plan.maas.qwencloudapi.com/apps/anthropic/v1/messages",
+          "format": "claude",
+          "headers": {
+            "Anthropic-Version": "2023-06-01",
+            "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14"
+          },
+          "auth": {
+            "combined": true,
+            "header": "x-api-key",
+            "scheme": "raw",
+            "anthropicVersion": true
+          },
+          "thinkingFormat": "claude-adaptive"
+        },
+        {
+          "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/responses",
+          "format": "openai-responses",
+          "auth": {
+            "combined": true,
+            "header": "Authorization",
+            "scheme": "bearer"
+          }
+        }
+      ],
+      "models": [
+        {
+          "id": "auto",
+          "name": "Auto"
+        },
+        {
+          "id": "qwen4-max",
+          "name": "Qwen4 Max"
+        },
+        {
+          "id": "qwen4-max-preview",
+          "name": "Qwen4 Max Preview"
+        },
+        {
+          "id": "qwen3.8-max",
+          "name": "Qwen3.8 Max"
+        },
+        {
+          "id": "qwen3.8-flash",
+          "name": "Qwen3.8 Flash"
+        },
+        {
+          "id": "qwen3.7-max",
+          "name": "Qwen3.7 Max"
+        },
+        {
+          "id": "qwen3.7-plus",
+          "name": "Qwen3.7 Plus"
+        },
+        {
+          "id": "qwen3.6-flash",
+          "name": "Qwen3.6 Flash"
+        },
+        {
+          "id": "glm-5.3",
+          "name": "GLM 5.3"
+        },
+        {
+          "id": "glm-5.2",
+          "name": "GLM 5.2"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek V4 Pro"
+        },
+        {
+          "id": "deepseek-v4-pro-0813",
+          "name": "DeepSeek V4 Pro 0813"
+        },
+        {
+          "id": "deepseek-v4-flash-0731",
+          "name": "DeepSeek V4 Flash 0731"
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "deepseek-v4.1-flash-1017",
+          "name": "DeepSeek V4.1 Flash 1017"
+        }
+      ],
+      "authType": "apikey",
+      "authModes": [
+        "apikey"
+      ]
+    },
+    {
       "id": "recraft",
       "priority": 70,
       "alias": "recraft",
@@ -8820,6 +10414,18 @@
         {
           "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
           "name": "DeepSeek V4.1 Flash 1017"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "Qwen/Qwen3.8-27B",
+          "name": "Qwen 3.8 27B"
+        },
+        {
+          "id": "MiniMaxAI/minimax-m3-1-flash",
+          "name": "MiniMax M3.1 Flash"
         },
         {
           "id": "zai-org/GLM-5.3",
@@ -8913,6 +10519,14 @@
         {
           "id": "MiniMax-M2.7",
           "name": "MiniMax M2.7"
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "name": "MiniMax M3.1 Flash"
+        },
+        {
+          "id": "GLM-5.3",
+          "name": "GLM 5.3"
         }
       ],
       "hidden": true,
@@ -9068,15 +10682,23 @@
         "textIcon": "SN",
         "website": "https://token.sensenova.cn",
         "notice": {
+          "text": "For China accounts (token.sensenova.cn). International accounts (platform.sensenova.ai) use SenseNova (Intl).",
           "apiKeyUrl": "https://token.sensenova.cn"
         }
       },
       "category": "apikey",
       "transport": {
         "baseUrl": "https://token.sensenova.cn/v1/chat/completions",
-        "validateUrl": "https://token.sensenova.cn/v1/models"
+        "validateUrl": "https://token.sensenova.cn/v1/models",
+        "quirks": {
+          "reasoningAliasFields": true
+        }
       },
       "models": [
+        {
+          "id": "sensenova-6.8-flash",
+          "name": "SenseNova 6.8 Flash"
+        },
         {
           "id": "sensenova-6.8-flash-lite",
           "name": "SenseNova 6.8 Flash Lite"
@@ -9099,12 +10721,16 @@
           ]
         },
         {
+          "id": "deepseek-flash",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
           "id": "deepseek-v4-flash",
           "name": "DeepSeek V4 Flash"
         },
         {
-          "id": "deepseek-flash",
-          "name": "DeepSeek V4.1 Flash"
+          "id": "glm-5.3",
+          "name": "GLM-5.3"
         },
         {
           "id": "glm-5.2",
@@ -9113,6 +10739,65 @@
         {
           "id": "kimi-k3",
           "name": "Kimi K3"
+        }
+      ],
+      "serviceKinds": [
+        "llm",
+        "image",
+        "imageToText"
+      ]
+    },
+    {
+      "id": "sensenova-intl",
+      "alias": "sensenova-intl",
+      "display": {
+        "name": "SenseNova (Intl)",
+        "icon": "auto_awesome",
+        "color": "#5B5CE2",
+        "textIcon": "SN",
+        "website": "https://platform.sensenova.ai",
+        "notice": {
+          "text": "For international accounts (platform.sensenova.ai). China accounts (token.sensenova.cn) use the SenseNova provider.",
+          "apiKeyUrl": "https://platform.sensenova.ai"
+        }
+      },
+      "category": "apikey",
+      "transport": {
+        "baseUrl": "https://token.sensenova.ai/v1/chat/completions",
+        "validateUrl": "https://token.sensenova.ai/v1/models",
+        "quirks": {
+          "reasoningAliasFields": true
+        }
+      },
+      "models": [
+        {
+          "id": "sensenova-6.8-flash",
+          "name": "SenseNova 6.8 Flash"
+        },
+        {
+          "id": "sensenova-6.8-flash-lite",
+          "name": "SenseNova 6.8 Flash Lite"
+        },
+        {
+          "id": "sensenova-6.7-flash-lite",
+          "name": "SenseNova 6.7 Flash Lite"
+        },
+        {
+          "id": "sensenova-u1.5-lite",
+          "name": "SenseNova U1.5 Lite",
+          "kind": "image",
+          "capabilities": [
+            "text2img",
+            "edit"
+          ]
+        },
+        {
+          "id": "sensenova-u1-fast",
+          "name": "SenseNova U1 Fast",
+          "kind": "image",
+          "capabilities": [
+            "text2img"
+          ]
         }
       ],
       "serviceKinds": [
@@ -9280,6 +10965,89 @@
       "authType": "apikey"
     },
     {
+      "id": "synthetic",
+      "alias": "synthetic",
+      "aliases": [
+        "syn",
+        "synthetic-new"
+      ],
+      "uiAlias": "syn",
+      "display": {
+        "name": "Synthetic",
+        "icon": "hub",
+        "color": "#111827",
+        "textIcon": "SY",
+        "website": "https://synthetic.new",
+        "notice": {
+          "apiKeyUrl": "https://synthetic.new/user-settings/api"
+        }
+      },
+      "category": "apikey",
+      "transport": {
+        "baseUrl": "https://api.synthetic.new/openai/v1/chat/completions",
+        "validateUrl": "https://api.synthetic.new/v2/quotas"
+      },
+      "models": [
+        {
+          "id": "hf:zai-org/GLM-5.3",
+          "name": "GLM 5.3"
+        },
+        {
+          "id": "hf:Amazon-FMR/Ergo",
+          "name": "Amazon Ergo"
+        },
+        {
+          "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "hf:moonshotai/Kimi-K3.1-Pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "hf:zai-org/GLM-5.3-Flash",
+          "name": "GLM 5.3 Flash"
+        },
+        {
+          "id": "hf:zai-org/GLM-4.7-Flash",
+          "name": "GLM 4.7 Flash"
+        },
+        {
+          "id": "hf:moonshotai/Kimi-K3",
+          "name": "Kimi K3"
+        },
+        {
+          "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash",
+          "name": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "hf:deepseek-ai/DeepSeek-V4.1-Flash-1017",
+          "name": "DeepSeek V4.1 Flash 1017"
+        },
+        {
+          "id": "hf:Qwen/Qwen3.8-27B",
+          "name": "Qwen3.8 27B"
+        },
+        {
+          "id": "hf:openai/gpt-oss-120b",
+          "name": "GPT-OSS 120B"
+        },
+        {
+          "id": "hf:nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
+          "name": "Nemotron 3 Super 120B"
+        }
+      ],
+      "features": {
+        "usage": true,
+        "usageApikey": true
+      },
+      "passthroughModels": true,
+      "authType": "apikey",
+      "authModes": [
+        "apikey"
+      ]
+    },
+    {
       "id": "tavily",
       "alias": "tavily",
       "display": {
@@ -9379,6 +11147,26 @@
         {
           "id": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
           "name": "Llama 3.3 70B Turbo"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "stepfun-ai/Step-5",
+          "name": "Step 5"
+        },
+        {
+          "id": "thinkingmachines/Inkling-2-Small",
+          "name": "Inkling 2 Small"
+        },
+        {
+          "id": "moonshotai/Kimi-K3.1-Pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
+          "id": "MiniMaxAI/MiniMax-M3.1-Flash",
+          "name": "MiniMax M3.1 Flash"
         },
         {
           "id": "deepseek-ai/DeepSeek-R1",
@@ -10270,6 +12058,26 @@
           "name": "Doubao-Seed-2.0-Code"
         },
         {
+          "id": "doubao-seed-2.1-pro",
+          "name": "Doubao Seed 2.1 Pro"
+        },
+        {
+          "id": "doubao-seed-2.1-lite",
+          "name": "Doubao Seed 2.1 Lite"
+        },
+        {
+          "id": "glm-5.4",
+          "name": "GLM 5.4"
+        },
+        {
+          "id": "deepseek-v4.1-flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214"
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "name": "Kimi K3.1 Pro"
+        },
+        {
           "id": "Doubao-Seed-2.0-pro",
           "name": "Doubao-Seed-2.0-pro"
         },
@@ -10419,6 +12227,16 @@
           "id": "grok-imagine-video",
           "name": "Grok Imagine Video",
           "kind": "video"
+        },
+        {
+          "id": "grok-voice-transcribe-2.0",
+          "name": "Grok Voice Transcribe 2.0",
+          "kind": "stt"
+        },
+        {
+          "id": "grok-tts",
+          "name": "Grok Text to Speech",
+          "kind": "tts"
         }
       ],
       "serviceKinds": [
@@ -10426,7 +12244,9 @@
         "imageToText",
         "webSearch",
         "image",
-        "video"
+        "video",
+        "stt",
+        "tts"
       ],
       "authModes": [
         "oauth",
@@ -10596,42 +12416,32 @@
       ],
       "models": [
         {
-          "id": "mimo-v2.5-pro",
-          "name": "MiMo V2.5 Pro"
+          "id": "mimo-v2.6-pro",
+          "name": "MiMo V2.6 Pro"
         },
         {
-          "id": "mimo-v2.5-pro-claude",
-          "name": "MiMo V2.5 Pro (Claude Native)",
-          "upstreamModelId": "mimo-v2.5-pro",
-          "targetFormat": "claude"
+          "id": "mimo-v2.6-flash",
+          "name": "MiMo V2.6 Flash"
         },
         {
-          "id": "mimo-v2.5",
-          "name": "MiMo V2.5"
-        },
-        {
-          "id": "mimo-v2-pro",
-          "name": "MiMo V2 Pro"
-        },
-        {
-          "id": "mimo-v2-omni",
-          "name": "MiMo V2 Omni"
-        },
-        {
-          "id": "mimo-v2-tts",
-          "name": "MiMo V2 TTS"
+          "id": "mimo-v2.5-asr",
+          "name": "MiMo V2.5 ASR",
+          "kind": "stt"
         },
         {
           "id": "mimo-v2.5-tts",
-          "name": "MiMo V2.5 TTS"
+          "name": "MiMo V2.5 TTS",
+          "kind": "tts"
         },
         {
           "id": "mimo-v2.5-tts-voiceclone",
-          "name": "MiMo V2.5 TTS Voice Clone"
+          "name": "MiMo V2.5 TTS Voice Clone",
+          "kind": "tts"
         },
         {
           "id": "mimo-v2.5-tts-voicedesign",
-          "name": "MiMo V2.5 TTS Voice Design"
+          "name": "MiMo V2.5 TTS Voice Design",
+          "kind": "tts"
         }
       ]
     },

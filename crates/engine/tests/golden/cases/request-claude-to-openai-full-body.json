@@ -3,7 +3,7 @@
   "kind": "request",
   "generatedBy": "scripts/golden.mjs",
   "source": {
-    "referenceVersion": "0.5.112"
+    "referenceVersion": "0.6.5"
   },
   "input": {
     "from": "claude",
@@ -128,7 +128,7 @@
         }
       ],
       "stream": true,
-      "max_tokens": 32000,
+      "max_tokens": 16384,
       "temperature": 0.7,
       "tools": [
         {

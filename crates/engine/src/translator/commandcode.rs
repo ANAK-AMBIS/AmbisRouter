@@ -5,6 +5,8 @@
 //! `toCommandCodeSessionUuid` (`shared/commandCodeHeaders.js`).
 //! Semua fungsi murni di atas `serde_json::Value`; tidak ada panic.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Map, Value};
 use sha2::Digest;
 
@@ -157,6 +159,30 @@ fn to_content_blocks(content: &Value) -> Vec<Value> {
     }
 }
 
+fn tool_call_name(call: &Value) -> Option<&str> {
+    call.pointer("/function/name")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .or_else(|| call["name"].as_str().filter(|name| !name.is_empty()))
+}
+
+/// Argumen tool sebagai object; teks yang bukan object tetap dibawa, tidak dibuang.
+fn tool_input(arguments: &Value) -> Value {
+    let text = match arguments {
+        Value::Null => return json!({}),
+        Value::String(text) => text,
+        other => return other.clone(),
+    };
+    if text.trim().is_empty() {
+        return json!({});
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(parsed) if parsed.is_object() || parsed.is_array() => parsed,
+        Ok(parsed) => json!({ "value": parsed }),
+        Err(_) => json!({ "raw": text }),
+    }
+}
+
 /// `convertMessages`: system dikumpulkan terpisah (params.system), tool →
 /// tool-result, assistant → reasoning/text/tool-call, selain itu user.
 fn convert_messages(messages: &Value) -> (Vec<Value>, String) {
@@ -164,6 +190,14 @@ fn convert_messages(messages: &Value) -> (Vec<Value>, String) {
     let mut system_texts: Vec<String> = Vec::new();
 
     let items = messages.as_array().cloned().unwrap_or_default();
+    // Hasil tool standar tidak menyebut nama tool, sedangkan Command Code mewajibkannya.
+    let tool_names: HashMap<&str, &str> = items
+        .iter()
+        .filter(|m| m["role"] == "assistant")
+        .filter_map(|m| m["tool_calls"].as_array())
+        .flatten()
+        .filter_map(|call| Some((call["id"].as_str()?, tool_call_name(call)?)))
+        .collect();
     for m in &items {
         let Some(obj) = m.as_object() else { continue };
         let role = obj.get("role").and_then(Value::as_str).unwrap_or("");
@@ -181,13 +215,17 @@ fn convert_messages(messages: &Value) -> (Vec<Value>, String) {
                 Some(Value::String(s)) => s.clone(),
                 other => flatten_text(other.unwrap_or(&Value::Null)),
             };
+            let filled = |key: &str| m[key].as_str().filter(|s| !s.is_empty());
+            let call_id = filled("tool_call_id").unwrap_or("");
+            let name = filled("name").or_else(|| tool_names.get(call_id).copied()).unwrap_or("unknown");
+            let failed = js_truthy(&m["is_error"]) || m["status"] == "error";
             out.push(json!({
                 "role": "tool",
                 "content": [{
                     "type": "tool-result",
-                    "toolCallId": obj.get("tool_call_id").and_then(Value::as_str).unwrap_or(""),
-                    "toolName": obj.get("name").and_then(Value::as_str).unwrap_or(""),
-                    "output": { "type": "text", "value": value },
+                    "toolCallId": call_id,
+                    "toolName": name,
+                    "output": { "type": if failed { "error-text" } else { "text" }, "value": value },
                 }],
             }));
             continue;
@@ -202,28 +240,21 @@ fn convert_messages(messages: &Value) -> (Vec<Value>, String) {
                 .or_else(|| obj.get("reasoning").filter(|v| js_truthy(v)))
                 .map(flatten_text)
                 .unwrap_or_default();
-            let tool_calls = obj.get("tool_calls").and_then(Value::as_array);
-            let has_tool_calls = tool_calls.map(|t| !t.is_empty()).unwrap_or(false);
-            if !rc.is_empty() || has_tool_calls {
-                // Referensi: `rc || " "` — assistant ber-toolcall tanpa reasoning
-                // tetap dapat blok reasoning berisi spasi.
-                blocks.push(json!({ "type": "reasoning", "text": if rc.is_empty() { " " } else { &rc } }));
+            if !rc.trim().is_empty() {
+                blocks.push(json!({ "type": "reasoning", "text": rc }));
             }
             let text = flatten_text(obj.get("content").unwrap_or(&Value::Null));
             if !text.is_empty() {
                 blocks.push(json!({ "type": "text", "text": text }));
             }
-            if let Some(tool_calls) = tool_calls {
+            if let Some(tool_calls) = obj.get("tool_calls").and_then(Value::as_array) {
                 for tc in tool_calls {
-                    let tc_obj = tc.as_object().cloned().unwrap_or_default();
-                    let function = tc_obj.get("function").and_then(Value::as_object).cloned().unwrap_or_default();
                     blocks.push(json!({
                         "type": "tool-call",
-                        "toolCallId": tc_obj.get("id").and_then(Value::as_str).unwrap_or(""),
-                        "toolName": function.get("name").and_then(Value::as_str).unwrap_or(""),
-                        "input": super::shared::safe_parse_json(
-                            function.get("arguments").unwrap_or(&Value::Null),
-                            json!({}),
+                        "toolCallId": tc["id"].as_str().unwrap_or(""),
+                        "toolName": tool_call_name(tc).unwrap_or(""),
+                        "input": tool_input(
+                            tc.pointer("/function/arguments").filter(|a| !a.is_null()).unwrap_or(&tc["input"]),
                         ),
                     }));
                 }
@@ -376,6 +407,14 @@ pub fn openai_to_commandcode_request_with(
     if body.get("top_p").map(|v| !v.is_null()).unwrap_or(false) {
         params["top_p"] = body["top_p"].clone();
     }
+    let effort = ["/reasoning_effort", "/output_config/effort", "/reasoning/effort"]
+        .iter()
+        .find_map(|path| body.pointer(path).filter(|e| !e.is_null()))
+        .and_then(Value::as_str)
+        .filter(|effort| !effort.is_empty());
+    if let Some(effort) = effort {
+        params["reasoning_effort"] = json!(effort);
+    }
 
     let thread_id = to_command_code_session_uuid(
         credentials
@@ -386,7 +425,10 @@ pub fn openai_to_commandcode_request_with(
     json!({
         // Stabil per sesi (dipakai executor sebagai x-session-id).
         "threadId": thread_id,
-        "memory": "",
+        "memory": null,
+        "taste": null,
+        "skills": null,
+        "permissionMode": "standard",
         "config": {
             "workingDir": working_dir,
             "date": date,
@@ -704,6 +746,30 @@ pub fn register_pairs(translator: &mut super::Translator) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_errors_and_loose_arguments_are_kept() {
+        let body = json!({
+            "messages": [
+                { "role": "assistant", "content": null, "reasoning_content": " ", "tool_calls": [
+                    { "id": "a", "function": { "name": "run", "arguments": "bukan json" } },
+                    { "id": "b", "name": "count", "input": "3" },
+                ] },
+                { "role": "tool", "tool_call_id": "b", "content": "gagal", "is_error": true },
+                { "role": "tool", "tool_call_id": "z", "content": "?" },
+            ],
+            "output_config": { "effort": "high" },
+        });
+        let out = openai_to_commandcode_request("m", &body, true);
+        let messages = &out["params"]["messages"];
+        assert_eq!(messages[0]["content"][0]["input"], json!({ "raw": "bukan json" }));
+        assert_eq!(messages[0]["content"][1]["toolName"], "count");
+        assert_eq!(messages[0]["content"][1]["input"], json!({ "value": 3 }));
+        assert_eq!(messages[1]["content"][0]["toolName"], "count");
+        assert_eq!(messages[1]["content"][0]["output"]["type"], "error-text");
+        assert_eq!(messages[2]["content"][0]["toolName"], "unknown");
+        assert_eq!(out["params"]["reasoning_effort"], "high");
+    }
 
     #[test]
     fn session_uuid_matches_reference() {

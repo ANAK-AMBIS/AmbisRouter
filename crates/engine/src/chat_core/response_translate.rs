@@ -3,12 +3,13 @@
 //! `open-sse/translator/concerns/reasoning.js`, dan bagian response `opencodeFingerprint.js`.
 //! (Fase 4C-B). Murni, tanpa jaringan.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
-use crate::translator::responses_stream::{openai_usage_to_responses, tool_item};
-use crate::translator::to_claude_stream::openai_usage_to_claude;
+use crate::translator::responses_stream::openai_usage_to_responses;
+use crate::translator::responses_tools::ResponsesTools;
+use crate::translator::to_claude_stream::{content_text, extract_reasoning_text, openai_usage_to_claude};
 
 /// Schema const — padanan `open-sse/translator/schema/index.js`.
 pub mod schema {
@@ -24,40 +25,6 @@ pub mod schema {
     pub const CLAUDE_BLOCK_THINKING: &str = "thinking";
     pub const CLAUDE_BLOCK_TEXT: &str = "text";
     pub const CLAUDE_BLOCK_TOOL_USE: &str = "tool_use";
-}
-
-/// `extractReasoningText` dari `open-sse/translator/concerns/reasoning.js`.
-pub fn extract_reasoning_text(delta: &Value) -> String {
-    if !delta.is_object() {
-        return String::new();
-    }
-    if let Some(s) = delta.get("reasoning_content").and_then(Value::as_str) {
-        if !s.is_empty() {
-            return s.to_string();
-        }
-    }
-    if let Some(s) = delta.get("reasoning").and_then(Value::as_str) {
-        if !s.is_empty() {
-            return s.to_string();
-        }
-    }
-    if let Some(details) = delta.get("reasoning_details").and_then(Value::as_array) {
-        let mut out = String::new();
-        for d in details {
-            if let Some(s) = d.as_str() {
-                out.push_str(s);
-            } else {
-                let s = d
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .or_else(|| d.get("content").and_then(Value::as_str))
-                    .unwrap_or("");
-                out.push_str(s);
-            }
-        }
-        return out;
-    }
-    String::new()
 }
 
 /// `parseToolArguments` dari `open-sse/translator/concerns/claudeMessage.js`.
@@ -97,10 +64,9 @@ pub fn open_ai_completion_to_claude_message(response_body: &Value) -> Value {
     if !reasoning.is_empty() {
         content.push(json!({ "type": schema::CLAUDE_BLOCK_THINKING, "thinking": reasoning, "signature": "" }));
     }
-    if let Some(text) = message.get("content").and_then(Value::as_str) {
-        if !text.is_empty() {
-            content.push(json!({ "type": schema::CLAUDE_BLOCK_TEXT, "text": text }));
-        }
+    let text = content_text(&message["content"]);
+    if !text.is_empty() {
+        content.push(json!({ "type": schema::CLAUDE_BLOCK_TEXT, "text": text }));
     }
     if let Some(tool_calls) = message.get("tool_calls").and_then(Value::as_array) {
         for (i, tool_call) in tool_calls.iter().enumerate() {
@@ -226,7 +192,7 @@ pub fn ollama_body_to_openai(body: &Value) -> Value {
 }
 
 /// `chatCompletionToResponses` — body chat.completion → objek Responses API.
-pub fn chat_completion_to_responses(response_body: &Value, custom_tool_names: &HashSet<String>) -> Value {
+pub fn chat_completion_to_responses(response_body: &Value, responses_tools: &ResponsesTools) -> Value {
     let Some(choice) = response_body.pointer("/choices/0") else {
         return response_body.clone();
     };
@@ -244,7 +210,7 @@ pub fn chat_completion_to_responses(response_body: &Value, custom_tool_names: &H
             "summary": [{ "type": schema::RESPONSES_ITEM_SUMMARY_TEXT, "text": reasoning }],
         }));
     }
-    let text = message["content"].as_str().unwrap_or("");
+    let text = content_text(&message["content"]);
     if !text.is_empty() {
         output.push(json!({
             "id": format!("msg_{id}"),
@@ -256,13 +222,12 @@ pub fn chat_completion_to_responses(response_body: &Value, custom_tool_names: &H
     }
     for call in message["tool_calls"].as_array().into_iter().flatten() {
         let name = call["function"]["name"].as_str().unwrap_or("");
-        let custom = custom_tool_names.contains(name);
         let args = match &call["function"]["arguments"] {
             Value::String(s) => s.clone(),
             Value::Null => "{}".to_string(),
             other => other.to_string(),
         };
-        output.push(tool_item(call["id"].as_str().unwrap_or(""), name, &args, custom, "completed"));
+        output.push(responses_tools.item(call["id"].as_str().unwrap_or(""), name, &args, "completed"));
     }
 
     let incomplete = match choice["finish_reason"].as_str() {

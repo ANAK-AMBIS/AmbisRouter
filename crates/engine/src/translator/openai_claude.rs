@@ -117,7 +117,7 @@ fn text_js(value: &Value) -> String {
 
 /// `collapseTextParts` (`concerns/message.js`).
 fn collapse_text_parts(parts: &[Value]) -> Value {
-    if parts.len() == 1 && parts[0].get("type").and_then(Value::as_str) == Some(BLOCK_TEXT) {
+    if parts.len() == 1 && parts[0]["type"] == BLOCK_TEXT && parts[0].get("cache_control").is_none() {
         parts[0].get("text").cloned().unwrap_or(Value::Null)
     } else {
         Value::Array(parts.to_vec())
@@ -186,38 +186,52 @@ pub fn adjust_max_tokens(body: &Value, ceiling: f64) -> f64 {
     max_tokens
 }
 
-/// `looksLikeVisionModel` heuristik minimal (`providers/visionPatterns.js`):
-/// kata vision/vl/vlm/multimodal/omni/visual di id. ponytail: subset kata —
-/// pola `4.6v`/`glm-Nv`/famili eksotis ditambah bila pasangan lain butuh.
+/// `looksLikeVisionModel` (`providers/visionPatterns.js`): hanya menyalakan input gambar, tidak
+/// pernah mematikan kemampuan yang sudah dideklarasikan.
 pub(crate) fn looks_like_vision_model(model: &str) -> bool {
-    let id = model.to_lowercase();
-    let sep: &[char] = &['-', '_', '/', ':', '.'];
-    let tokens: Vec<&str> = id.split(|c: char| sep.contains(&c)).collect();
-    let word_hit = tokens
-        .iter()
-        .any(|t| matches!(*t, "vision" | "vl" | "vlm" | "multimodal" | "omni" | "visual"));
-    if word_hit {
-        // NOT_VISION menimpa: image-gen/embedding/audio dsb.
-        let not_vision = ["image", "img", "tts", "stt", "whisper", "voice", "speech", "audio", "embed", "rerank", "guard", "moderation"];
-        if tokens.iter().any(|t| not_vision.contains(t)) {
-            return false;
-        }
-        return true;
+    let id = model.to_ascii_lowercase();
+    // Pembuat gambar/video dan model non-chat memakai kata yang sama tapi tidak menerima gambar.
+    const NOT_VISION: [&str; 20] = [
+        "stable-image", "nanobanana", "imagine", "t2v", "i2v", "flux", "dall", "sdxl", "diffusion",
+        "embed", "rerank", "guard", "moderation", "tts", "stt", "whisper", "voice", "speech", "audio",
+        "_image",
+    ];
+    let is_sep = |c: char| matches!(c, '-' | '_' | '/' | ':' | '.');
+    let words: Vec<&str> = id.split(is_sep).collect();
+    let generator = NOT_VISION.iter().any(|word| match *word {
+        // `gen[0-9]_image`
+        "_image" => id.match_indices("_image").any(|(i, _)| {
+            let before = &id[..i];
+            before.ends_with(|c: char| c.is_ascii_digit()) && before[..before.len() - 1].ends_with("gen")
+        }),
+        word => id.contains(word),
+    });
+    if generator || words.iter().any(|w| matches!(*w, "image" | "img")) {
+        return false;
     }
-    // "<digit>.<digit>v" suffix (glm-4.6v).
-    if let Some(pos) = id.find(['v']) {
-        let prefix = &id[..pos];
-        if prefix.len() >= 3 {
-            let tail3: Vec<char> = prefix.chars().rev().take(3).collect();
-            let tail3: String = tail3.into_iter().rev().collect();
-            if tail3.chars().all(|c| c.is_ascii_digit() || c == '.')
-                && prefix.ends_with(|c: char| c.is_ascii_digit())
-            {
-                return true;
-            }
-        }
-    }
-    false
+
+    const FAMILIES: [&str; 8] =
+        ["llava", "pixtral", "internvl", "cogvlm", "minicpm-v", "moondream", "idefics", "fuyu"];
+    let family = FAMILIES.iter().any(|name| {
+        id.match_indices(name).any(|(i, _)| i == 0 || id[..i].ends_with(is_sep))
+    });
+    // Akhiran "<angka>v": butuh versi bertitik (glm-4.6v) atau keluarga GLM (glm-5v-turbo).
+    let digits_v = |word: &str| {
+        word.strip_suffix('v').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let dotted = id.split(|c| matches!(c, '-' | '_' | '/' | ':')).any(|part| {
+        let pieces: Vec<&str> = part.split('.').collect();
+        pieces.windows(2).any(|w| w[0].ends_with(|c: char| c.is_ascii_digit()) && digits_v(w[1]))
+    });
+    let glm = id.match_indices("glm-").any(|(i, _)| {
+        (i == 0 || id[..i].ends_with(is_sep)) && digits_v(id[i + 4..].split(is_sep).next().unwrap_or(""))
+    });
+    family
+        || dotted
+        || glm
+        || words
+            .iter()
+            .any(|w| matches!(*w, "vision" | "vl" | "vlm" | "multimodal" | "omni" | "visual"))
 }
 
 // ===== thinking.js maps =====
@@ -597,19 +611,29 @@ fn effort_to_thinking_level(effort: &str) -> String {
     if e == "none" || e == "off" {
         return "minimal".to_string();
     }
-    if e == "xhigh" || e == "max" {
+    if e == "max" {
         return "high".to_string();
     }
     e
 }
 
 /// `toGeminiThinkingLevel(cfg)`.
-fn to_gemini_thinking_level(cfg: &Intent) -> String {
+fn to_gemini_thinking_level(cfg: &Intent, supported: Option<&[String]>) -> String {
     let raw = match cfg.mode.as_str() {
         "auto" => "high".to_string(),
-        _ => to_level(cfg).unwrap_or_else(|| "high".to_string()),
+        _ => to_level(cfg).unwrap_or_else(|| "high".to_string()).to_lowercase(),
     };
-    effort_to_thinking_level(&raw)
+    let level = if raw == "ultra" { "max" } else { raw.as_str() };
+    let supports = |name: &str| supported.is_some_and(|levels| levels.iter().any(|l| l == name));
+    let fallback: &[&str] = match level {
+        "max" => &["max", "xhigh", "high"],
+        "xhigh" => &["xhigh", "high"],
+        other => &[other],
+    };
+    match fallback.iter().find(|name| supports(name)) {
+        Some(name) => name.to_string(),
+        None => effort_to_thinking_level(level),
+    }
 }
 
 /// `getGeminiGenerationConfig(body)`: envelope `request.generationConfig` bila ada,
@@ -674,15 +698,27 @@ fn apply_format(
     supported_levels: Option<&[String]>,
     display: Option<&str>,
     model: &str,
+    keep_budget: bool,
 ) {
     let none = cfg.mode == "none";
     let can_disable = caps.thinking_can_disable;
     // Model yang tak bisa disable → clamp "none" ke minimal.
-    let eff: Intent = if none && !can_disable {
+    let mut eff: Intent = if none && !can_disable {
         Intent::level("minimal")
     } else {
         cfg.clone()
     };
+    // Sebagian endpoint hanya menerima sebagian level.
+    if let Some(levels) = supported_levels.filter(|l| caps.thinking_levels.is_some() && !l.is_empty()) {
+        let level = to_level(&eff).filter(|_| eff.mode != "none");
+        if let Some(level) = level.filter(|level| !levels.contains(level)) {
+            eff = Intent::level(match level.as_str() {
+                "minimal" => "low",
+                "xhigh" | "max" | "ultra" => &levels[levels.len() - 1],
+                _ => "high",
+            });
+        }
+    }
 
     match fmt {
         "openai" => {
@@ -738,7 +774,12 @@ fn apply_format(
                 map.insert("thinking".into(), json!({ "type": "disabled" }));
                 return;
             }
-            map.insert("thinking".into(), json!({ "type": "enabled" }));
+            // vLLM/SGLang yang dipasang sendiri memvalidasi budget; DeepSeek resmi mengabaikannya.
+            let budget = cfg.budget.filter(|b| keep_budget && cfg.mode == "budget" && *b > 0.0);
+            map.insert("thinking".into(), match budget {
+                Some(budget) => json!({ "type": "enabled", "budget_tokens": number_like_js(budget) }),
+                None => json!({ "type": "enabled" }),
+            });
             let supports = |level: &str| supported_levels.is_some_and(|l| l.iter().any(|s| s == level));
             let effort = match to_level(&eff).as_deref() {
                 Some("xhigh" | "max") if supported_levels.is_none() || supports("max") => "max",
@@ -873,7 +914,7 @@ fn apply_format(
             let level = if none {
                 "minimal".to_string()
             } else {
-                to_gemini_thinking_level(&eff)
+                to_gemini_thinking_level(&eff, supported_levels)
             };
             // Model tanpa tier "minimal" (Gemini 4) menolaknya dengan 400 —
             // clamp ke level terendah yang didukung.
@@ -909,7 +950,13 @@ fn apply_format(
                 }
                 return;
             }
-            if let Some(level) = to_level(&eff) {
+            let level = to_level(&eff).map(|level| match level.as_str() {
+                "auto" => "high".to_string(),
+                "minimal" => "low".to_string(),
+                _ => level,
+            });
+            let accepted = ["off", "low", "medium", "high", "xhigh", "max"];
+            if let Some(level) = level.filter(|l| accepted.contains(&l.as_str())) {
                 body.pointer_mut("/params")
                     .and_then(Value::as_object_mut)
                     .expect("params object")
@@ -965,6 +1012,7 @@ pub fn apply_thinking(
         supported_levels.as_deref(),
         display.as_deref(),
         &clean_model,
+        provider.starts_with("openai-compatible-"),
     );
 }
 
@@ -1300,17 +1348,24 @@ fn convert_tool_result_content(content: &Value) -> Value {
     }
 }
 
+/// Blok `tool_result`. `is_error` selalu ada: sebagian klien Anthropic menolak blok tanpanya.
+fn tool_result_block(tool_use_id: Option<&Value>, content: Value, source: &Value) -> Value {
+    json!({
+        "type": "tool_result",
+        "tool_use_id": tool_use_id.cloned().unwrap_or(Value::Null),
+        "content": content,
+        "is_error": source["is_error"] == true || source["status"] == "error",
+    })
+}
+
 /// `getContentBlocksFromMessage(msg)` (`openai-to-claude.js` 231-323).
 fn get_content_blocks_from_message(msg: &Value) -> Vec<Value> {
     let mut blocks: Vec<Value> = Vec::new();
     let role = msg.get("role").and_then(Value::as_str).unwrap_or("");
 
     if role == "tool" {
-        blocks.push(json!({
-            "type": "tool_result",
-            "tool_use_id": msg.get("tool_call_id").cloned().unwrap_or(Value::Null),
-            "content": convert_tool_result_content(msg.get("content").unwrap_or(&Value::Null)),
-        }));
+        let content = convert_tool_result_content(msg.get("content").unwrap_or(&Value::Null));
+        blocks.push(tool_result_block(msg.get("tool_call_id"), content, msg));
         return blocks;
     }
 
@@ -1335,15 +1390,8 @@ fn get_content_blocks_from_message(msg: &Value) -> Vec<Value> {
                             blocks.push(json!({ "type": "text", "text": part.get("text").cloned().unwrap() }));
                         }
                     } else if ptype == "tool_result" {
-                        let mut block = json!({
-                            "type": "tool_result",
-                            "tool_use_id": part.get("tool_use_id").cloned().unwrap_or(Value::Null),
-                            "content": part.get("content").cloned().unwrap_or(Value::Null),
-                        });
-                        if part.get("is_error").map(|e| e.as_bool().unwrap_or(false)).unwrap_or(false) {
-                            block.as_object_mut().unwrap().insert("is_error".into(), part.get("is_error").cloned().unwrap());
-                        }
-                        blocks.push(block);
+                        let content = part.get("content").cloned().unwrap_or(Value::Null);
+                        blocks.push(tool_result_block(part.get("tool_use_id"), content, part));
                     } else if ptype == "image_url" {
                         // Kode referensi membaca part.image_url.url tanpa guard;
                         // di Rust akses null-safe (undefined → parseDataUri(null) → null).
@@ -1489,12 +1537,18 @@ pub fn openai_to_claude_request(model: &str, body: &Value, stream: bool) -> Valu
     if let Some(msgs) = body.get("messages").and_then(Value::as_array) {
         for msg in msgs {
             if msg.get("role").and_then(Value::as_str) == Some("system") {
-                let text = match msg.get("content") {
-                    Some(Value::String(s)) => s.clone(),
-                    Some(other) => extract_text_content(other, "\n"),
-                    None => String::new(),
+                let texts: Vec<&str> = match &msg["content"] {
+                    Value::String(text) => vec![text],
+                    Value::Array(parts) => parts
+                        .iter()
+                        .filter(|p| p["type"] == "text")
+                        .filter_map(|p| p["text"].as_str())
+                        .collect(),
+                    _ => vec![],
                 };
-                system_parts.push(text);
+                system_parts.extend(
+                    texts.into_iter().map(strip_anthropic_billing_header).filter(|t| !t.is_empty()),
+                );
             }
         }
 
@@ -1676,9 +1730,11 @@ pub fn openai_to_claude_request(model: &str, body: &Value, stream: bool) -> Valu
 /// `stripAnthropicBillingHeader` (`claude-to-openai.js` 8-11).
 fn strip_anthropic_billing_header(text: &str) -> String {
     // Regex: /^x-anthropic-billing-header:[^\n]*(?:\r?\n)?/i
+    const HEADER: &str = "x-anthropic-billing-header:";
     if let Some(rest) = text
-        .strip_prefix("x-anthropic-billing-header:")
-        .or_else(|| text.strip_prefix("X-ANTHROPIC-BILLING-HEADER:"))
+        .get(..HEADER.len())
+        .filter(|start| start.eq_ignore_ascii_case(HEADER))
+        .map(|_| &text[HEADER.len()..])
     {
         // [^\n]* — sampai akhir baris pertama; (?:\r?\n)? ikut termakan.
         let line_end = rest.find('\n');
@@ -1711,7 +1767,7 @@ fn system_reminder_text(content: &Value) -> String {
 
 /// `convertClaudeMessage` (`claude-to-openai.js` 144-270) — mengembalikan
 /// `None` (null), satu pesan, atau beberapa pesan (tool results).
-fn convert_claude_message(msg: &Value) -> Option<Vec<Value>> {
+fn convert_claude_message(msg: &Value, keep_cache: bool) -> Option<Vec<Value>> {
     // Bare object content → array satu blok.
     let mut msg = msg.clone();
     if let Some(content) = msg.get("content").cloned() {
@@ -1743,7 +1799,11 @@ fn convert_claude_message(msg: &Value) -> Option<Vec<Value>> {
                 let btype = block.get("type").and_then(Value::as_str).unwrap_or("");
                 match btype {
                     "text" => {
-                        parts.push(json!({ "type": "text", "text": block.get("text").cloned().unwrap_or(Value::Null) }));
+                        let mut part = json!({ "type": "text", "text": block["text"] });
+                        if let Some(cache) = block.get("cache_control").filter(|c| keep_cache && !c.is_null()) {
+                            part["cache_control"] = cache.clone();
+                        }
+                        parts.push(part);
                     }
                     "image" => {
                         if block.pointer("/source/type").and_then(Value::as_str) == Some("base64") {
@@ -1926,8 +1986,59 @@ fn fix_missing_tool_responses_openai(messages: &mut Vec<Value>) {
     }
 }
 
+/// System dengan `cache_control`-nya, atau `None` bila tidak ada batas cache yang perlu dijaga.
+fn cached_system_parts(blocks: &[Value]) -> Option<Vec<Value>> {
+    let mut parts: Vec<Value> = Vec::new();
+    for block in blocks {
+        let text = strip_anthropic_billing_header(block["text"].as_str().unwrap_or(""));
+        let cache = block.get("cache_control").filter(|c| !c.is_null());
+        if !text.is_empty() {
+            parts.push(json!({ "type": "text", "text": text }));
+        }
+        // Batas cache pada blok yang isinya hanya header tagihan pindah ke blok sebelumnya.
+        if let (Some(cache), Some(last)) = (cache, parts.last_mut()) {
+            last["cache_control"] = cache.clone();
+        }
+    }
+    parts.iter().any(|p| p.get("cache_control").is_some()).then_some(parts)
+}
+
+/// Provider yang memahami `cache_control` di wire OpenAI.
+fn preserves_cache_control(provider: &str) -> bool {
+    Registry::global()
+        .get(provider)
+        .and_then(|entry| {
+            entry
+                .transport
+                .pointer("/quirks/preserveCacheControl")
+                .or_else(|| entry.quirks.pointer("/preserveCacheControl"))
+        })
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// `claudeToOpenAIRequest(model, body, stream)` (`request/claude-to-openai.js`).
 pub fn claude_to_openai_request(model: &str, body: &Value, stream: bool) -> Value {
+    claude_to_openai_request_with(model, body, stream, DEFAULT_MAX_TOKENS as f64, false)
+}
+
+/// Batas output asli model, atau batas umum bila tidak diketahui.
+fn output_limit(provider: &str, model: &str) -> f64 {
+    match get_capabilities_for_model(provider, model).max_output {
+        0 => DEFAULT_MAX_TOKENS as f64,
+        limit => limit as f64,
+    }
+}
+
+/// Versi lengkap: `max_output` adalah batas output asli model, `keep_cache` untuk provider yang
+/// memahami `cache_control` di wire OpenAI.
+fn claude_to_openai_request_with(
+    model: &str,
+    body: &Value,
+    stream: bool,
+    max_output: f64,
+    keep_cache: bool,
+) -> Value {
     let mut result = Map::new();
     result.insert("model".into(), json!(model));
     result.insert("messages".into(), json!([]));
@@ -1935,7 +2046,7 @@ pub fn claude_to_openai_request(model: &str, body: &Value, stream: bool) -> Valu
 
     // JS `if (body.max_tokens)` — truthy (0/null hilang).
     if body.get("max_tokens").map(is_truthy).unwrap_or(false) {
-        let value = adjust_max_tokens(body, DEFAULT_MAX_TOKENS as f64);
+        let value = adjust_max_tokens(body, max_output);
         result.insert("max_tokens".into(), number_like_js(value));
     }
 
@@ -1958,14 +2069,17 @@ pub fn claude_to_openai_request(model: &str, body: &Value, stream: bool) -> Valu
             Value::String(s) => strip_anthropic_billing_header(s),
             _ => String::new(),
         };
-        if !system_content.is_empty() {
+        let cached = system.as_array().filter(|_| keep_cache).and_then(|b| cached_system_parts(b));
+        if let Some(parts) = cached {
+            messages.push(json!({ "role": "system", "content": parts }));
+        } else if !system_content.is_empty() {
             messages.push(json!({ "role": "system", "content": system_content }));
         }
     }
 
     if let Some(msgs) = body.get("messages").and_then(Value::as_array) {
         for msg in msgs {
-            if let Some(converted) = convert_claude_message(msg) {
+            if let Some(converted) = convert_claude_message(msg, keep_cache) {
                 messages.extend(converted);
             }
         }
@@ -2002,7 +2116,11 @@ pub fn claude_to_openai_request(model: &str, body: &Value, stream: bool) -> Valu
 
     if let Some(effort) = body.get("reasoning_effort").filter(|e| !e.is_null()) {
         result.insert("reasoning_effort".into(), effort.clone());
-    } else if let Some(effort) = body.pointer("/reasoning/effort").filter(|e| !e.is_null()) {
+    } else if let Some(effort) = body
+        .pointer("/output_config/effort")
+        .or_else(|| body.pointer("/reasoning/effort"))
+        .filter(|e| !e.is_null())
+    {
         result.insert("reasoning_effort".into(), effort.clone());
     }
 
@@ -2891,7 +3009,9 @@ fn is_last_message_from_user(body: &Value) -> bool {
 
 /// `normalizeThinkingConfig(body)` (`services/provider.js` 170-175).
 fn normalize_thinking_config(body: &mut Value) {
-    if !is_last_message_from_user(body) {
+    // Hasil tool OpenAI melanjutkan giliran user, jadi niat thinking-nya tetap berlaku.
+    let after_tool = body["messages"].as_array().and_then(|m| m.last()).is_some_and(|m| m["role"] == "tool");
+    if !after_tool && !is_last_message_from_user(body) {
         remove_key(body, "thinking");
     }
 }
@@ -2922,19 +3042,14 @@ pub fn translate_request_pipeline(
         if source_format == "openai" && target_format == "claude" {
             result = openai_to_claude_request(model, &result, stream);
         } else if source_format == "claude" && target_format == "openai" {
-            result = claude_to_openai_request(model, &result, stream);
+            result = claude_to_openai_request_with(model, &result, stream, output_limit(provider, model), false);
         }
     }
 
     apply_thinking(target_format, model, &mut result, provider, thinking_intent.as_ref());
 
     if target_format == "openai" {
-        let preserve = Registry::global()
-            .get(provider)
-            .and_then(|entry| entry.quirks.pointer("/preserveCacheControl"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        filter_to_openai_format(&mut result, preserve);
+        filter_to_openai_format(&mut result, preserves_cache_control(provider));
     }
 
     if target_format == "claude" {
@@ -2976,7 +3091,7 @@ pub(super) fn translate_chat_request(
         vec![(source, Format::Openai), (Format::Openai, target)]
     };
     for (from, to) in hops {
-        convert_raw(translator, from, to, ctx, &mut out)?;
+        convert_raw(translator, from, to, ctx, target, &mut out)?;
     }
     let mut body = out.body;
     if !body.is_object() {
@@ -2987,17 +3102,7 @@ pub(super) fn translate_chat_request(
         apply_thinking(target.as_str(), ctx.model, &mut body, ctx.provider, intent.as_ref());
     }
     if target == Format::Openai {
-        let preserve = Registry::global()
-            .get(ctx.provider)
-            .and_then(|entry| {
-                entry
-                    .transport
-                    .pointer("/quirks/preserveCacheControl")
-                    .or_else(|| entry.quirks.pointer("/preserveCacheControl"))
-            })
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        filter_to_openai_format(&mut body, preserve);
+        filter_to_openai_format(&mut body, preserves_cache_control(ctx.provider));
     }
     if target == Format::Claude {
         prepare_claude_request(&mut body, ctx.provider);
@@ -3143,11 +3248,17 @@ fn convert_raw(
     from: Format,
     to: Format,
     ctx: &RequestContext<'_>,
+    target: Format,
     out: &mut TranslatedRequest,
 ) -> Option<()> {
     let mut body = match (from, to) {
         (Format::Openai, Format::Claude) => openai_to_claude_request(ctx.model, &out.body, ctx.stream),
-        (Format::Claude, Format::Openai) => claude_to_openai_request(ctx.model, &out.body, ctx.stream),
+        (Format::Claude, Format::Openai) => {
+            let max_output = output_limit(ctx.provider, ctx.model);
+            // Batas cache hanya berguna bila OpenAI memang tujuan akhirnya.
+            let keep_cache = target == Format::Openai && preserves_cache_control(ctx.provider);
+            claude_to_openai_request_with(ctx.model, &out.body, ctx.stream, max_output, keep_cache)
+        }
         _ => {
             let step = RequestContext {
                 model: ctx.model,
@@ -3160,10 +3271,13 @@ fn convert_raw(
             translated.body
         }
     };
+    // Permintaan yang tidak bisa diwakili tidak boleh berlanjut ke hop kedua sebagai body kosong.
+    if body.is_null() {
+        return None;
+    }
     if let Some(map) = body.as_object_mut() {
-        if let Some(Value::Array(names)) = map.remove("_customToolNames") {
-            out.custom_tool_names
-                .extend(names.iter().filter_map(Value::as_str).map(str::to_string));
+        if let Some(tools) = map.remove(super::openai_responses::RESPONSES_TOOLS_KEY) {
+            out.responses_tools.extend(super::responses_tools::ResponsesTools::from_json(&tools));
         }
         if let Some(Value::Object(names)) = map.remove("_toolNameMap") {
             out.tool_name_map.extend(
@@ -3325,6 +3439,12 @@ pub fn claude_to_openai_response(state: &mut StreamState, chunk: &Value) -> Opti
                 if state.server_tool_block_index == Some(index) {
                     state.server_tool_block_index = None;
                     break 'dispatch;
+                }
+                // Tool tanpa input tidak pernah mengirim argumen, dan "" bukan JSON yang sah.
+                if let Some(call) = state.tool_calls.get_mut(&index).filter(|c| c["function"]["arguments"] == "") {
+                    call["function"]["arguments"] = json!("{}");
+                    let delta = json!({ "index": call["index"], "id": call["id"], "function": { "arguments": "{}" } });
+                    results.push(build_chunk(&chunk_meta(state, created), json!({ "tool_calls": [delta] }), None));
                 }
                 state.text_block_started = false;
                 state.thinking_block_started = false;
@@ -3690,6 +3810,83 @@ mod tests {
         assert_eq!(out["tools"][0]["name"], json!("get_weather"));
         assert_eq!(out["tools"][0]["cache_control"], json!({ "type": "ephemeral", "ttl": "1h" }));
         assert_eq!(out["system"][0]["text"], json!(crate::config::runtime_config::CLAUDE_SYSTEM_PROMPT));
+    }
+
+    #[test]
+    fn vision_names_follow_the_reference() {
+        for name in ["glm-4.6v", "zai/glm-5v-turbo", "qwen3-vl-plus", "a/llava-1.6", "minicpm-v-4", "x-omni-30b"] {
+            assert!(looks_like_vision_model(name), "{name}");
+        }
+        for name in ["gpt-4v", "glm-5.2", "dev-4.6", "qwen-image-vl", "gen4_image-vision", "vision-embed", "omni-audio"] {
+            assert!(!looks_like_vision_model(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn thinking_levels_are_clamped_to_what_the_model_accepts() {
+        let caps = Capabilities {
+            reasoning: true,
+            thinking_levels: Some(Vec::leak(vec!["low".to_string(), "high".into(), "xhigh".into()])),
+            ..get_capabilities_for_model("", "model-tak-dikenal")
+        };
+        let effort = |level: &str| {
+            let mut body = json!({});
+            apply_format("openai", &mut body, &Intent::level(level), &caps, caps.thinking_levels, None, "m", false);
+            body["reasoning_effort"].as_str().unwrap().to_string()
+        };
+        assert_eq!(["minimal", "medium", "high", "max"].map(effort), ["low", "high", "high", "xhigh"]);
+
+        let levels = ["high".to_string(), "xhigh".into()];
+        assert_eq!(to_gemini_thinking_level(&Intent::level("max"), Some(&levels)), "xhigh");
+        assert_eq!(to_gemini_thinking_level(&Intent::level("xhigh"), Some(&levels[..1])), "high");
+    }
+
+    #[test]
+    fn a_self_hosted_deepseek_keeps_the_thinking_budget() {
+        let caps = get_capabilities_for_model("", "deepseek-v4-pro");
+        let thinking = |keep: bool| {
+            let mut body = json!({});
+            apply_format("deepseek", &mut body, &Intent::budget(2048.0), &caps, None, None, "m", keep);
+            body["thinking"].clone()
+        };
+        assert_eq!(thinking(true), json!({ "type": "enabled", "budget_tokens": 2048 }));
+        assert_eq!(thinking(false), json!({ "type": "enabled" }));
+    }
+
+    #[test]
+    fn billing_header_is_dropped_and_its_cache_mark_moves() {
+        let system = json!([
+            { "type": "text", "text": "Aturan" },
+            { "type": "text", "text": "X-Anthropic-Billing-Header: cc=1", "cache_control": { "type": "ephemeral" } },
+        ]);
+        let body = json!({ "system": system, "messages": [{ "role": "user", "content": "hi" }], "output_config": { "effort": "low" } });
+        let plain = claude_to_openai_request("m", &body, true);
+        assert_eq!(plain["messages"][0]["content"], "Aturan");
+        assert_eq!(plain["reasoning_effort"], "low");
+        let cached = claude_to_openai_request_with("m", &body, true, 64_000.0, true);
+        assert_eq!(cached["messages"][0]["content"], json!([
+            { "type": "text", "text": "Aturan", "cache_control": { "type": "ephemeral" } },
+        ]));
+
+        let openai = json!({ "messages": [
+            { "role": "system", "content": [{ "type": "text", "text": "x-anthropic-billing-header: a\nIsi" }] },
+            { "role": "assistant", "content": "", "tool_calls": [{ "id": "c", "type": "function", "function": { "name": "f", "arguments": "{}" } }] },
+            { "role": "tool", "tool_call_id": "c", "content": "x", "status": "error" },
+        ] });
+        let claude = openai_to_claude_request("claude-opus-4-6", &openai, true);
+        assert_eq!(claude["system"][1]["text"], "Isi");
+        assert_eq!(claude["messages"][1]["content"][0]["is_error"], true);
+    }
+
+    #[test]
+    fn a_tool_without_input_closes_as_an_empty_object() {
+        let mut state = StreamState::default();
+        claude_to_openai_response(&mut state, &json!({
+            "type": "content_block_start", "index": 0, "content_block": { "type": "tool_use", "id": "t", "name": "now" },
+        }));
+        let stop = json!({ "type": "content_block_stop", "index": 0 });
+        let out = claude_to_openai_response(&mut state, &stop).unwrap();
+        assert_eq!(out[0]["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"], "{}");
     }
 
     #[test]

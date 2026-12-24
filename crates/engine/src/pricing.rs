@@ -4,11 +4,11 @@
 //! berapa pemakaian itu lewat API berbayar, bukan tagihan sungguhan.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::live::Live;
 use crate::registry::Registry;
 
 /// USD per satu juta token: input, output, baca cache, tulis cache.
@@ -16,16 +16,21 @@ use crate::registry::Registry;
 pub struct Rates(f64, f64, f64, f64);
 
 #[derive(Deserialize)]
-struct Table {
+pub(crate) struct Table {
     providers: HashMap<String, HashMap<String, Rates>>,
     free: Vec<String>,
     models: HashMap<String, Rates>,
     patterns: Vec<(String, Rates)>,
 }
 
+static TABLE: Live<Table> = Live::new();
+
+pub(crate) fn install(table: Table) {
+    TABLE.set(table);
+}
+
 fn table() -> &'static Table {
-    static TABLE: OnceLock<Table> = OnceLock::new();
-    TABLE.get_or_init(|| {
+    TABLE.get(|| {
         serde_json::from_str(include_str!("../assets/pricing.json")).expect("assets/pricing.json harus valid")
     })
 }

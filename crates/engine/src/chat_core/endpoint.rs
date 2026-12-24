@@ -1,7 +1,7 @@
 //! Dari "provider, model, dan akun" ke "URL, header, dan body": bagian `chatCore.js` dan
 //! `executors/index.js` yang menentukan ke mana dan dalam bentuk apa request dikirim.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -25,6 +25,7 @@ use crate::translator::antigravity::to_numeric_session_id;
 use crate::translator::commandcode::to_command_code_session_uuid;
 use crate::translator::kiro_session::extract_client_session_id;
 use crate::translator::openai_claude::{apply_thinking, normalize_claude_passthrough, strip_thinking_suffix};
+use crate::translator::responses_tools::ResponsesTools;
 use crate::translator::{RequestContext, TranslatedRequest};
 use crate::wire::Format;
 
@@ -60,7 +61,7 @@ pub(super) struct Prepared {
     pub retry: Option<Value>,
     pub stall: Duration,
     pub tool_name_map: HashMap<String, String>,
-    pub custom_tool_names: HashSet<String>,
+    pub responses_tools: ResponsesTools,
 }
 
 /// Endpoint terpilih, sebelum body dibuat.
@@ -151,7 +152,7 @@ pub(super) fn prepare(req: &ChatRequest<'_>) -> Result<Prepared, ChatError> {
         retry,
         stall,
         tool_name_map: translated.tool_name_map,
-        custom_tool_names: translated.custom_tool_names,
+        responses_tools: translated.responses_tools,
     })
 }
 
@@ -196,7 +197,7 @@ fn kiro_request(
         retry,
         stall,
         tool_name_map: translated.tool_name_map,
-        custom_tool_names: translated.custom_tool_names,
+        responses_tools: translated.responses_tools,
     })
 }
 
@@ -372,6 +373,26 @@ fn specific_data(data: &Value) -> Value {
     Value::Object(out)
 }
 
+/// API key Kimi yang tidak berawalan `sk-kimi-` milik platform Moonshot, bukan Kimi Code, dan
+/// hanya diterima di alamat platform.
+fn kimi_platform_transport(route: &Route<'_>, data: &Value) -> Option<Value> {
+    let key = text(data, &["apiKey", "api_key"])?;
+    if route.id != "kimi" || key.starts_with("sk-kimi-") || text(data, &["accessToken"]).is_some() {
+        return None;
+    }
+    let path = match route.target {
+        Format::Openai => "/v1/chat/completions",
+        Format::Claude => "/anthropic/v1/messages",
+        Format::OpenaiResponses => "/v1/responses",
+        _ => return None,
+    };
+    let mut transport = route.transport.or(route.entry.map(|e| &e.transport))?.clone();
+    transport["baseUrl"] = json!(format!("https://api.moonshot.ai{path}"));
+    transport["auth"]["hooks"] = json!([]);
+    transport.as_object_mut()?.remove("urlSuffix");
+    Some(transport)
+}
+
 fn default_request(
     req: &ChatRequest<'_>,
     route: &Route<'_>,
@@ -384,7 +405,8 @@ fn default_request(
     let mut config = route.entry.map(TransportConfig::from_provider).unwrap_or_default();
     let mut id = route.id.clone();
 
-    if let Some(transport) = route.transport {
+    let kimi = route.custom_url.is_none().then(|| kimi_platform_transport(route, data)).flatten();
+    if let Some(transport) = kimi.as_ref().or(route.transport) {
         config.headers = TransportConfig::from_value(transport).headers;
         if let Some(auth) = transport.get("auth") {
             config.auth = Some(auth.clone());
@@ -678,6 +700,35 @@ mod tests {
             proxy: &ProxyRoute::Direct,
             retry: false,
         })
+    }
+
+    #[test]
+    fn moonshot_platform_keys_go_to_the_platform() {
+        let url = |key: &str, client| {
+            let p = prepared("kimi", "kimi-k3", client, json!({ "apiKey": key }), None);
+            let device = header(&p, "X-Msh-Device-Id").is_some();
+            (p.url, device)
+        };
+        assert_eq!(url("sk-abc", Format::Openai), ("https://api.moonshot.ai/v1/chat/completions".into(), false));
+        assert_eq!(url("sk-abc", Format::Claude), ("https://api.moonshot.ai/anthropic/v1/messages".into(), false));
+        let (code, device) = url("sk-kimi-abc", Format::Openai);
+        assert_eq!((code.as_str(), device), ("https://api.kimi.com/coding/v1/chat/completions", true));
+    }
+
+    #[test]
+    fn nvidia_only_receives_fields_it_accepts() {
+        let mut body = json!({
+            "user_id": "u", "service_tier": "x", "thinking": {},
+            "tools": [{ "function": { "parameters": { "maxItems": "12", "title": "3", "minimum": true } } }],
+        });
+        let executor = DefaultExecutor::new(Registry::global().get("nvidia").unwrap());
+        body = executor.transform_request("minimaxai/minimax-m2.7", &body, true, &Credentials::none());
+        assert_eq!(body, json!({
+            "tools": [{ "function": { "parameters": { "maxItems": 12, "title": "3", "minimum": true } } }],
+        }));
+        let model = "nvidia/nemotron-3.5-lightning-30b-a3b";
+        let forced = executor.transform_request(model, &json!({ "model": model }), true, &Credentials::none());
+        assert_eq!(forced["chat_template_kwargs"]["force_nonempty_content"], true);
     }
 
     fn header<'a>(p: &'a Prepared, name: &str) -> Option<&'a str> {

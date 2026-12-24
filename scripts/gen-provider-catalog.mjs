@@ -1,13 +1,37 @@
-// Regenerate daftar provider dari source 9router lokal.
+// Katalog dashboard: daftar provider, modelnya, dan alamat daftar model langsung, dari source 9router.
 // Usage: node scripts/gen-provider-catalog.mjs [path/ke/9router]
-// Outputs: crates/shared/src/providers.rs + web/src/lib/catalog.generated.ts
+// Output: crates/shared/assets/catalog.json
 import fs from "node:fs";
 import path from "node:path";
+import { SKIPPED } from "./lib/skipped-providers.mjs";
 
 const root = process.argv[2] || "C:/Users/Jeremi/Documents/9router/9router";
 const dir = path.join(root, "open-sse/providers/registry");
-const rustFile = path.resolve("crates/shared/src/providers.rs");
-const tsFile = path.resolve("web/src/lib/catalog.generated.ts");
+const outFile = path.resolve("crates/shared/assets/catalog.json");
+
+// Alamat daftar model yang dijawab dengan API key biasa (`src/lib/modelCatalog/discovery.js`).
+// Provider yang `validateUrl`-nya sudah berupa daftar model tidak perlu ditulis di sini.
+const MODELS_URLS = {
+  "alicode": "https://coding.dashscope.aliyuncs.com/v1/models",
+  "alicode-intl": "https://coding-intl.dashscope.aliyuncs.com/v1/models",
+  "alims-intl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models",
+  "alitp-intl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models",
+  "anthropic": "https://api.anthropic.com/v1/models?limit=1000",
+  "ariaseta-router": "https://router.ariaseta.com/v1/models",
+  "blackbox": "https://api.blackbox.ai/v1/models",
+  "byteplus": "https://ark.ap-southeast.bytepluses.com/api/coding/v3/models",
+  "gemini": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+  "glm": "https://api.z.ai/api/paas/v4/models",
+  "glm-cn": "https://open.bigmodel.cn/api/coding/paas/v4/models",
+  "nibierouter": "https://router.nibie.app/v1/models",
+  "openai": "https://api.openai.com/v1/models",
+  "openrouter": "https://openrouter.ai/api/v1/models",
+  "sumopod": "https://ai.sumopod.com/v1/models",
+  "synthetic": "https://api.synthetic.new/openai/v1/models",
+  "vercel-ai-gateway": "https://ai-gateway.vercel.sh/v1/models",
+  "volcengine-ark": "https://ark.cn-beijing.volces.com/api/coding/v3/models",
+  "wusrouter": "https://wusrouter.com/v1/models",
+};
 
 // Provider yang tidak ada di registry 9router tapi ditambahkan manual di sini.
 // Dicocokkan lewat `id`; entri registry dengan id yang sama selalu menang.
@@ -174,8 +198,6 @@ function mergeCustom(entries) {
 const one = (re, text) => text.match(re)?.[1] ?? "";
 const quoted = (raw) => [...raw.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
 const list = (re, text) => quoted(one(re, text));
-const unesc = (s) => s.replace(/\\(["\\])/g, "$1");
-const str = (s) => JSON.stringify(s);
 
 function block(text, key) {
   const at = text.indexOf(`${key}:`);
@@ -228,13 +250,6 @@ function objects(raw) {
   return out;
 }
 
-function staticSection(text, marker) {
-  const at = text.indexOf(marker);
-  if (at < 0) return "";
-  const end = text.indexOf("];", at + marker.length);
-  return end < 0 ? text.slice(at) : text.slice(at, end);
-}
-
 function fromRegistry() {
   const index = fs.readFileSync(path.join(dir, "index.js"), "utf8");
   const files = [...new Set(
@@ -244,7 +259,7 @@ function fromRegistry() {
   for (const file of files) {
     const text = fs.readFileSync(path.join(dir, file), "utf8");
     const id = one(/\bid:\s*["']([^"']+)["']/, text);
-    if (!id) continue;
+    if (!id || SKIPPED.has(id)) continue;
     const display = block(text, "display");
     const name = one(/\bname:\s*["']([^"']+)["']/, display) || id;
     const alias = one(/\buiAlias:\s*["']([^"']+)["']/, text) ||
@@ -268,6 +283,7 @@ function fromRegistry() {
       authModes: list(/\bauthModes:\s*\[([^\]]*)\]/, text),
       baseUrl: one(/\bbaseUrl:\s*["']([^"']+)["']/, transport) ||
         one(/\bbaseUrl:\s*["']([^"']+)["']/, text),
+      validateUrl: one(/\bvalidateUrl:\s*["']([^"']+)["']/, transport),
       serviceKinds: list(/\bserviceKinds:\s*\[([^\]]*)\]/, text),
       hidden: /\bhidden:\s*true\b/.test(text),
       hasFree: /\bhasFree:\s*true\b/.test(text),
@@ -278,222 +294,40 @@ function fromRegistry() {
   return entries;
 }
 
-function fromRust() {
-  if (!fs.existsSync(rustFile)) return [];
-  const text = fs.readFileSync(rustFile, "utf8");
-  const entries = objects(staticSection(text, "pub static PRESETS")).map((o) => {
-    const id = unesc(one(/\bid:\s*"((?:[^"\\]|\\.)*)"/, o));
-    if (!id) return null;
-    return {
-      id,
-      name: unesc(one(/\bname:\s*"((?:[^"\\]|\\.)*)"/, o)) || id,
-      alias: unesc(one(/\balias:\s*"((?:[^"\\]|\\.)*)"/, o)) || id,
-      category: unesc(one(/\bcategory:\s*"((?:[^"\\]|\\.)*)"/, o)) || "apikey",
-      authType: unesc(one(/\bauth_type:\s*"((?:[^"\\]|\\.)*)"/, o)) || "apikey",
-      authModes: list(/\bauth_modes:\s*&?\[([^\]]*)\]/, o),
-      baseUrl: unesc(one(/\bbase_url:\s*"((?:[^"\\]|\\.)*)"/, o)),
-      serviceKinds: list(/\bservice_kinds:\s*&?\[([^\]]*)\]/, o),
-      hidden: /\bhidden:\s*true\b/.test(o),
-      hasFree: /\bhas_free:\s*true\b/.test(o),
-      priority: Number(one(/\bpriority:\s*(\d+)/, o) || 999),
-      models: [],
-    };
-  }).filter(Boolean);
-
-  const modelMap = new Map();
-  const modelsText = staticSection(text, "pub static PROVIDER_MODELS");
-  for (const m of modelsText.matchAll(/\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*&\[([\s\S]*?)\]\)/g)) {
-    const key = unesc(m[1]);
-    const cur = modelMap.get(key) || [];
-    for (const b of m[2].matchAll(/ModelPreset\s*\{([^}]*)\}/g)) {
-      const mid = unesc(one(/\bid:\s*"((?:[^"\\]|\\.)*)"/, b[1]));
-      if (!mid || cur.some((x) => x.id === mid)) continue;
-      cur.push({
-        id: mid,
-        name: unesc(one(/\bname:\s*"((?:[^"\\]|\\.)*)"/, b[1])) || mid,
-        kind: unesc(one(/\bkind:\s*"((?:[^"\\]|\\.)*)"/, b[1])),
-      });
-    }
-    modelMap.set(key, cur);
-  }
-  for (const e of entries) e.models = modelMap.get(e.alias) || [];
-  return entries;
-}
-
-let source = "9router registry";
-let entries = [];
-try {
-  entries = fromRegistry();
-} catch (e) {
-  console.warn(`registry unavailable (${e.message}); falling back to ${rustFile}`);
-}
-if (!entries.length) {
-  entries = fromRust();
-  source = "generated rust catalog";
-}
+const entries = fromRegistry();
+if (entries.length < 100) throw new Error(`hanya ${entries.length} provider di ${dir}`);
 mergeCustom(entries);
-if (!entries.length) throw new Error("no provider presets found in registry or rust catalog");
 
-const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-const arr = (xs) => `&[${xs.map((x) => `"${esc(x)}"`).join(", ")}]`;
-
-const body = entries.map((e) => `${e.id === "workbuddy" ? `    // Hand-added, bukan dari 9router registry: backend sama dengan codebuddy-intl,
-    // hanya domain gateway-nya beda (workbuddy.ai). Dipertahankan saat regenerate
-    // lewat CUSTOM_PRESETS di scripts/gen-provider-catalog.mjs.
-` : ""}    ProviderPreset {
-        id: "${esc(e.id)}",
-        name: "${esc(e.name)}",
-        alias: "${esc(e.alias)}",
-        category: "${esc(e.category)}",
-        auth_type: "${esc(e.authType)}",
-        auth_modes: ${arr(e.authModes)},
-        base_url: "${esc(e.baseUrl)}",
-        service_kinds: ${arr(e.serviceKinds)},
-        hidden: ${e.hidden},
-        has_free: ${e.hasFree},
-        priority: ${e.priority},
-    },`).join("\n");
-
-const modelMap = new Map();
-for (const e of entries) {
-  if (!e.models.length) continue;
-  const key = e.alias || e.id;
-  const mlist = modelMap.get(key) || [];
-  for (const m of e.models) {
-    if (!mlist.some((x) => x.id === m.id)) mlist.push(m);
+const models = {};
+for (const { alias, id, models: list } of entries) {
+  if (!list.length) continue;
+  const own = (models[alias || id] ||= []);
+  for (const { id, name, kind } of list) {
+    if (!own.some((m) => m.id === id)) own.push(kind ? { id, name, kind } : { id, name });
   }
-  modelMap.set(key, mlist);
 }
-const modelsBody = [...modelMap].map(([key, ms]) => `    ("${esc(key)}", &[
-${ms.map((m) => `        ModelPreset { id: "${esc(m.id)}", name: "${esc(m.name)}", kind: "${esc(m.kind)}" },`).join("\n")}
-    ]),`).join("\n");
-const modelCount = [...modelMap.values()].reduce((n, ms) => n + ms.length, 0);
-
-const rust = `// Auto-generated dari 9router registry. JANGAN edit manual.
-// Regenerate: node scripts/gen-provider-catalog.mjs
-
-#[derive(Clone, Copy, Debug)]
-pub struct ProviderPreset {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub alias: &'static str,
-    pub category: &'static str,
-    pub auth_type: &'static str,
-    pub auth_modes: &'static [&'static str],
-    pub base_url: &'static str,
-    pub service_kinds: &'static [&'static str],
-    pub hidden: bool,
-    pub has_free: bool,
-    pub priority: u32,
+const presets = entries.map((e) => ({
+  id: e.id,
+  name: e.name,
+  alias: e.alias,
+  category: e.category,
+  auth_type: e.authType,
+  auth_modes: e.authModes,
+  base_url: e.baseUrl,
+  models_url: MODELS_URLS[e.id] || (/\/(models|tags)$/.test(e.validateUrl) ? e.validateUrl : ""),
+  service_kinds: e.serviceKinds,
+  hidden: e.hidden,
+  has_free: e.hasFree,
+  priority: e.priority,
+}));
+for (const id of Object.keys(MODELS_URLS)) {
+  if (!presets.some((p) => p.id === id)) throw new Error(`MODELS_URLS: provider ${id} tidak ada`);
 }
 
-pub static PRESETS: &[ProviderPreset] = &[
-${body}
-];
-
-/// Semua provider yang ditampilkan 9router di halaman Add provider.
-pub fn visible() -> impl Iterator<Item = &'static ProviderPreset> {
-    PRESETS.iter().filter(|p| !p.hidden)
-}
-
-pub fn get(id_or_alias: &str) -> Option<&'static ProviderPreset> {
-    PRESETS.iter().find(|p| p.id == id_or_alias || p.alias == id_or_alias)
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ModelPreset {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub kind: &'static str,
-}
-
-/// Katalog model dari registry 9router, keyed by provider alias.
-pub static PROVIDER_MODELS: &[(&str, &[ModelPreset])] = &[
-${modelsBody}
-];
-
-pub fn models_for(provider: &str) -> &'static [ModelPreset] {
-    if let Some((_, ms)) = PROVIDER_MODELS.iter().find(|(k, _)| *k == provider) {
-        return ms;
-    }
-    if let Some(p) = get(provider) {
-        if let Some((_, ms)) = PROVIDER_MODELS.iter().find(|(k, _)| *k == p.alias) {
-            return ms;
-        }
-    }
-    &[]
-}
-`;
-
-const tsPresets = entries.map((e) => `  {
-    id: ${str(e.id)},
-    name: ${str(e.name)},
-    alias: ${str(e.alias)},
-    category: ${str(e.category)},
-    auth_type: ${str(e.authType)},
-    auth_modes: [${e.authModes.map(str).join(", ")}],
-    base_url: ${str(e.baseUrl)},
-    service_kinds: [${e.serviceKinds.map(str).join(", ")}],
-    hidden: ${e.hidden},
-    has_free: ${e.hasFree},
-    priority: ${e.priority},
-  },`).join("\n");
-
-const tsModels = [...modelMap].map(([key, ms]) => `  ${str(key)}: [
-${ms.map((m) => `    { id: ${str(m.id)}, name: ${str(m.name)}, kind: ${str(m.kind)} },`).join("\n")}
-  ],`).join("\n");
-
-const ts = `// Auto-generated dari 9router registry. JANGAN edit manual.
-// Regenerate: node scripts/gen-provider-catalog.mjs
-
-export type ProviderPreset = {
-  id: string;
-  name: string;
-  alias: string;
-  category: string;
-  auth_type: string;
-  auth_modes: string[];
-  base_url: string;
-  service_kinds: string[];
-  hidden: boolean;
-  has_free: boolean;
-  priority: number;
-};
-
-export type ModelPreset = { id: string; name: string; kind: string };
-
-export const PRESETS: ProviderPreset[] = [
-${tsPresets}
-];
-
-export const PROVIDER_MODELS: Record<string, ModelPreset[]> = {
-${tsModels}
-};
-
-const hasModels = (key: string): boolean =>
-  Object.prototype.hasOwnProperty.call(PROVIDER_MODELS, key);
-
-/** Semua provider yang ditampilkan 9router di halaman Add provider. */
-export function visiblePresets(): ProviderPreset[] {
-  return PRESETS.filter((p) => !p.hidden);
-}
-
-/** Katalog model, keyed by alias with id lookup like Rust models_for. */
-export function modelsFor(provider: string): ModelPreset[] {
-  if (hasModels(provider)) return PROVIDER_MODELS[provider];
-  const preset = PRESETS.find((p) => p.id === provider || p.alias === provider);
-  if (preset && hasModels(preset.alias)) return PROVIDER_MODELS[preset.alias];
-  return [];
-}
-`;
-
-// ponytail: skip identical rewrite so an unchanged catalog does not churn the out-of-scope rust file.
-if (!fs.existsSync(rustFile) || fs.readFileSync(rustFile, "utf8") !== rust) {
-  fs.writeFileSync(rustFile, rust);
-}
-fs.mkdirSync(path.dirname(tsFile), { recursive: true });
-fs.writeFileSync(tsFile, ts);
-console.log(`source: ${source}`);
-console.log(`wrote ${entries.length} presets, ${modelCount} models across ${modelMap.size} providers`);
-console.log(`  rust -> ${rustFile}`);
-console.log(`  ts   -> ${tsFile}`);
+// Satu provider atau model per baris, supaya perubahan data mudah dibaca di git.
+const lines = (rows) => rows.map((row) => JSON.stringify(row)).join(",\n");
+const byProvider = Object.entries(models).map(([key, list]) => `${JSON.stringify(key)}: [\n${lines(list)}\n]`);
+fs.mkdirSync(path.dirname(outFile), { recursive: true });
+fs.writeFileSync(outFile, `{\n"presets": [\n${lines(presets)}\n],\n"models": {\n${byProvider.join(",\n")}\n}\n}\n`);
+const count = Object.values(models).reduce((n, list) => n + list.length, 0);
+console.log(`${presets.length} provider, ${count} model, ${presets.filter((p) => p.models_url).length} dengan daftar langsung`);

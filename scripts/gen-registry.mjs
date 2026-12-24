@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { SKIPPED } from "./lib/skipped-providers.mjs";
 
 const args = process.argv.slice(2);
 const rootArg = args.indexOf("--root");
@@ -98,6 +99,7 @@ async function loadProviders(files) {
       const mod = await import(url);
       const entry = mod.default;
       if (!entry?.id) throw new Error("module has no default export with an id");
+      if (SKIPPED.has(entry.id)) continue;
       providers.push(normalizeProvider(entry));
     } catch (error) {
       failures.push({ file, error: error.message });
@@ -158,6 +160,9 @@ const document = {
   },
   providers,
 };
+
+// Aset ini masuk repo publik; rahasia klien OAuth tidak boleh ikut.
+if (/GOCSPX-/.test(JSON.stringify(document))) throw new Error("registry memuat client secret Google");
 
 const wrote = writeJson(outFile, document);
 const wroteModels = writeJson(modelsOutFile, buildModelIndex(providers));

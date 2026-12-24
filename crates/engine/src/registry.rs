@@ -1,14 +1,15 @@
 //! Registry provider: hasil serialisasi `open-sse/providers/registry/*.js`.
 //!
 //! Sumber tunggal ada di referensi; `scripts/gen-registry.mjs` men-serialisasi entri JS
-//! menjadi `assets/registry.json`, lalu modul ini mem-parse-nya sekali (`OnceLock`).
+//! menjadi `assets/registry.json`, lalu modul ini mem-parse-nya sekali.
 //! Field dibiarkan `serde_json::Value` selama tipe pastinya belum diport, supaya
 //! generator tidak perlu diubah setiap kali satu provider memakai knobs baru.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
+
+use crate::live::Live;
 
 const REGISTRY_JSON: &str = include_str!("../assets/registry.json");
 const PROVIDER_MODELS_JSON: &str = include_str!("../assets/provider-models.json");
@@ -140,12 +141,16 @@ pub struct Registry {
     generated_from: serde_json::Value,
 }
 
-static REGISTRY: OnceLock<Registry> = OnceLock::new();
+static REGISTRY: Live<Registry> = Live::new();
 
 impl Registry {
-    /// Registry global, di-parse sekali per proses.
+    /// Registry yang berlaku sekarang.
     pub fn global() -> &'static Registry {
-        REGISTRY.get_or_init(Self::from_embedded)
+        REGISTRY.get(Self::from_embedded)
+    }
+
+    pub(crate) fn install(self) {
+        REGISTRY.set(self);
     }
 
     fn from_embedded() -> Self {
@@ -155,8 +160,12 @@ impl Registry {
 
     /// Bangun registry dari teks JSON (dipakai test untuk fixture sendiri).
     pub fn from_json(registry_json: &str, models_json: &str) -> Result<Self, serde_json::Error> {
-        let document: RegistryDocument = serde_json::from_str(registry_json)?;
-        let model_index: HashMap<String, Vec<String>> = serde_json::from_str(models_json)?;
+        Self::from_values(serde_json::from_str(registry_json)?, serde_json::from_str(models_json)?)
+    }
+
+    pub(crate) fn from_values(registry: serde_json::Value, models: serde_json::Value) -> Result<Self, serde_json::Error> {
+        let document: RegistryDocument = serde_json::from_value(registry)?;
+        let model_index: HashMap<String, Vec<String>> = serde_json::from_value(models)?;
 
         let mut by_id = HashMap::with_capacity(document.providers.len());
         let mut by_key = HashMap::with_capacity(document.providers.len() * 3);

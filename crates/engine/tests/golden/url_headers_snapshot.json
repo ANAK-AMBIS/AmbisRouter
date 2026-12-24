@@ -385,6 +385,28 @@
       "stream": "https://api.cerebras.ai/v1/chat/completions"
     }
   },
+  "chatgpt-web": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://chatgpt.com",
+      "stream": "https://chatgpt.com"
+    }
+  },
   "chutes": {
     "buildHeaders": {
       "apiKey": {
@@ -411,58 +433,55 @@
     "buildHeaders": {
       "apiKey": {
         "Accept": "text/event-stream",
-        "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+        "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
         "Anthropic-Dangerous-Direct-Browser-Access": "true",
         "Anthropic-Version": "2023-06-01",
         "Content-Type": "application/json",
-        "User-Agent": "claude-cli/2.1.280 (external, sdk-cli)",
+        "User-Agent": "claude-cli/2.1.337 (external, cli)",
         "X-App": "cli",
         "X-Stainless-Arch": "arm64",
-        "X-Stainless-Helper-Method": "stream",
         "X-Stainless-Lang": "js",
         "X-Stainless-Os": "MacOS",
-        "X-Stainless-Package-Version": "0.80.0",
+        "X-Stainless-Package-Version": "0.128.0",
         "X-Stainless-Retry-Count": "0",
         "X-Stainless-Runtime": "node",
-        "X-Stainless-Runtime-Version": "v24.14.0",
+        "X-Stainless-Runtime-Version": "v26.12.1",
         "X-Stainless-Timeout": "600",
         "x-api-key": "<CRED>"
       },
       "nonStream": {
-        "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+        "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
         "Anthropic-Dangerous-Direct-Browser-Access": "true",
         "Anthropic-Version": "2023-06-01",
         "Content-Type": "application/json",
-        "User-Agent": "claude-cli/2.1.280 (external, sdk-cli)",
+        "User-Agent": "claude-cli/2.1.337 (external, cli)",
         "X-App": "cli",
         "X-Stainless-Arch": "arm64",
-        "X-Stainless-Helper-Method": "stream",
         "X-Stainless-Lang": "js",
         "X-Stainless-Os": "MacOS",
-        "X-Stainless-Package-Version": "0.80.0",
+        "X-Stainless-Package-Version": "0.128.0",
         "X-Stainless-Retry-Count": "0",
         "X-Stainless-Runtime": "node",
-        "X-Stainless-Runtime-Version": "v24.14.0",
+        "X-Stainless-Runtime-Version": "v26.12.1",
         "X-Stainless-Timeout": "600",
         "x-api-key": "<CRED>"
       },
       "oauth": {
         "Accept": "text/event-stream",
-        "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+        "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
         "Anthropic-Dangerous-Direct-Browser-Access": "true",
         "Anthropic-Version": "2023-06-01",
         "Authorization": "Bearer <TOK>",
         "Content-Type": "application/json",
-        "User-Agent": "claude-cli/2.1.280 (external, sdk-cli)",
+        "User-Agent": "claude-cli/2.1.337 (external, cli)",
         "X-App": "cli",
         "X-Stainless-Arch": "arm64",
-        "X-Stainless-Helper-Method": "stream",
         "X-Stainless-Lang": "js",
         "X-Stainless-Os": "MacOS",
-        "X-Stainless-Package-Version": "0.80.0",
+        "X-Stainless-Package-Version": "0.128.0",
         "X-Stainless-Retry-Count": "0",
         "X-Stainless-Runtime": "node",
-        "X-Stainless-Runtime-Version": "v24.14.0",
+        "X-Stainless-Runtime-Version": "v26.12.1",
         "X-Stainless-Timeout": "600"
       }
     },
@@ -737,6 +756,28 @@
       "stream": "https://api.deepgram.com/v1/listen"
     }
   },
+  "deeprelay": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://api.deeprelay.ai/v1/chat/completions",
+      "stream": "https://api.deeprelay.ai/v1/chat/completions"
+    }
+  },
   "deepseek": {
     "buildHeaders": {
       "apiKey": {
@@ -757,6 +798,28 @@
     "buildUrl": {
       "nonStream": "https://api.deepseek.com/chat/completions",
       "stream": "https://api.deepseek.com/chat/completions"
+    }
+  },
+  "deepseek-web": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://chat.deepseek.com/api/v0/chat/completion",
+      "stream": "https://chat.deepseek.com/api/v0/chat/completion"
     }
   },
   "featherless": {
@@ -823,6 +886,28 @@
     "buildUrl": {
       "nonStream": "https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent",
       "stream": "https://generativelanguage.googleapis.com/v1beta/models/test-model:streamGenerateContent?alt=sse"
+    }
+  },
+  "gemini-web": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://gemini.google.com/app",
+      "stream": "https://gemini.google.com/app"
     }
   },
   "gitlab": {
@@ -1331,6 +1416,28 @@
       "stream": "https://api.meta.ai/v1/chat/completions"
     }
   },
+  "muse-web": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://muse.ai",
+      "stream": "https://muse.ai"
+    }
+  },
   "nanobanana": {
     "buildHeaders": {
       "apiKey": {
@@ -1485,6 +1592,28 @@
       "stream": "https://opencode.ai/zen/v1/chat/completions"
     }
   },
+  "opendesign-go": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://amr-link.open-design.ai/v1/chat/completions",
+      "stream": "https://amr-link.open-design.ai/v1/chat/completions"
+    }
+  },
   "openrouter": {
     "buildHeaders": {
       "apiKey": {
@@ -1601,6 +1730,28 @@
       "stream": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation"
     }
   },
+  "qwencloud": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+      "stream": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions"
+    }
+  },
   "runcrate": {
     "buildHeaders": {
       "apiKey": {
@@ -1645,6 +1796,50 @@
       "stream": "https://api.sambanova.ai/v1/chat/completions"
     }
   },
+  "sensenova": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://token.sensenova.cn/v1/chat/completions",
+      "stream": "https://token.sensenova.cn/v1/chat/completions"
+    }
+  },
+  "sensenova-intl": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://token.sensenova.ai/v1/chat/completions",
+      "stream": "https://token.sensenova.ai/v1/chat/completions"
+    }
+  },
   "siliconflow": {
     "buildHeaders": {
       "apiKey": {
@@ -1665,6 +1860,28 @@
     "buildUrl": {
       "nonStream": "https://api.siliconflow.com/v1/chat/completions",
       "stream": "https://api.siliconflow.com/v1/chat/completions"
+    }
+  },
+  "synthetic": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://api.synthetic.new/openai/v1/chat/completions",
+      "stream": "https://api.synthetic.new/openai/v1/chat/completions"
     }
   },
   "tencent": {
@@ -1753,6 +1970,28 @@
     "buildUrl": {
       "nonStream": "https://api.tokenrouter.com/v1/chat/completions",
       "stream": "https://api.tokenrouter.com/v1/chat/completions"
+    }
+  },
+  "uc-web": {
+    "buildHeaders": {
+      "apiKey": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "nonStream": {
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      },
+      "oauth": {
+        "Accept": "text/event-stream",
+        "Authorization": "Bearer <TOK>",
+        "Content-Type": "application/json"
+      }
+    },
+    "buildUrl": {
+      "nonStream": "https://internal.chatuncensored.ai",
+      "stream": "https://internal.chatuncensored.ai"
     }
   },
   "venice": {

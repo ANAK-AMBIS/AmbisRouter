@@ -45,6 +45,7 @@
             "type": "tool_result",
             "tool_use_id": "call_1",
             "content": "sunny",
+            "is_error": false,
             "cache_control": {
               "type": "ephemeral"
             }

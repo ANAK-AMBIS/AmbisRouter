@@ -3,6 +3,8 @@
 
 use serde_json::{json, Value};
 
+use crate::translator::to_claude_stream::{content_text, extract_reasoning_text};
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -25,8 +27,9 @@ fn merge_openai_chunk(acc: &mut Value, chunk: &Value) {
     if let Some(role) = delta.get("role").and_then(Value::as_str) {
         target_choice["message"]["role"] = json!(role);
     }
-    if let Some(content) = delta.get("content").and_then(Value::as_str) {
-        append_str(&mut target_choice["message"]["content"], content);
+    append_str(&mut target_choice["message"]["content"], &content_text(&delta["content"]));
+    if delta["content"].is_array() {
+        append_str(&mut target_choice["message"]["reasoning_content"], &extract_reasoning_text(&delta));
     }
     if let Some(reasoning) = delta.get("reasoning_content").and_then(Value::as_str) {
         append_str(&mut target_choice["message"]["reasoning_content"], reasoning);

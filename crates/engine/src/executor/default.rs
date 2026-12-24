@@ -353,6 +353,16 @@ impl DefaultExecutor {
                 if quirks.get("dropClientMetadata").and_then(Value::as_bool).unwrap_or(false) {
                     transformed.as_object_mut().unwrap().remove("client_metadata");
                 }
+                let target = transformed["model"].as_str().unwrap_or(model);
+                let force = quirks["forceNonEmptyContentModels"]
+                    .as_array()
+                    .is_some_and(|models| models.iter().any(|m| m == target));
+                if force {
+                    if !transformed["chat_template_kwargs"].is_object() {
+                        transformed["chat_template_kwargs"] = json!({});
+                    }
+                    transformed["chat_template_kwargs"]["force_nonempty_content"] = json!(true);
+                }
             }
             strip_unsupported_params(&self.base.provider, model, &mut transformed);
         }
@@ -625,7 +635,7 @@ impl DefaultExecutor {
         }
 
         if stream {
-            headers.insert("Accept".into(), "text/event-stream".into());
+            headers.entry("Accept".into()).or_insert_with(|| "text/event-stream".into());
         }
         Ok(headers)
     }
@@ -758,14 +768,59 @@ fn strip_unsupported_params(provider: &str, model: &str, body: &mut Value) {
     // Nvidia: rename reasoning → reasoning_content.
     if provider == "nvidia" {
         rename_message_fields(obj, "reasoning", "reasoning_content");
+        for key in [
+            "client_metadata", "prompt_cache_key", "service_tier", "anthropic_beta", "thinking_budget",
+            "user_id", "custom_field",
+        ] {
+            obj.remove(key);
+        }
+        // NIM menolak `thinking` pada MiniMax dengan pesan "content safety" yang menyesatkan.
+        if contains_ci(model, "minimax") {
+            obj.remove("thinking");
+        }
+        if let Some(tools) = obj.get_mut("tools").filter(|t| t.is_array()) {
+            coerce_schema_numbers(tools);
+        }
     }
     // opencode-go deepseek: drop response_format.
     if provider == "opencode-go" && model.to_ascii_lowercase().starts_with("deepseek") {
         obj.remove("response_format");
     }
+    // opencode-go Muse Ember 1.1 Free: menolak stop sequence.
+    if provider == "opencode-go"
+        && crate::translator::openai_claude::strip_thinking_suffix(model).eq_ignore_ascii_case("muse-ember-1.1-free")
+    {
+        obj.remove("stop");
+    }
     // openai: rename max_tokens → max_completion_tokens.
     if provider == "openai" {
         rename_params(obj, "max_tokens", "max_completion_tokens");
+    }
+}
+
+/// NIM menjawab 200 dengan isi kosong bila batas angka di skema tool dikirim sebagai string
+/// (`"maxItems": "12"`). `exclusiveMinimum/Maximum` dibiarkan karena bisa berupa boolean.
+fn coerce_schema_numbers(node: &mut Value) {
+    const KEYWORDS: [&str; 9] = [
+        "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "minProperties",
+        "maxProperties", "multipleOf",
+    ];
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(coerce_schema_numbers),
+        Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                let number = value
+                    .as_str()
+                    .filter(|_| KEYWORDS.contains(&key.as_str()))
+                    .and_then(|text| serde_json::from_str::<Value>(text.trim()).ok())
+                    .filter(Value::is_number);
+                match number {
+                    Some(number) => *value = number,
+                    None => coerce_schema_numbers(value),
+                }
+            }
+        }
+        _ => {}
     }
 }
 

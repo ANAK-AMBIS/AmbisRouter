@@ -3,7 +3,7 @@
   "kind": "request",
   "generatedBy": "scripts/golden.mjs",
   "source": {
-    "referenceVersion": "0.5.112"
+    "referenceVersion": "0.6.5"
   },
   "input": {
     "from": "gemini",

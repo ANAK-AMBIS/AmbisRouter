@@ -141,7 +141,7 @@ fn json_reply(
     let body = if prepared.target == req.client_format {
         body
     } else {
-        openai_completion_to_client(completion, req.client_format, &prepared.custom_tool_names)
+        openai_completion_to_client(completion, req.client_format, &prepared.responses_tools)
     };
     Ok(ChatReply::Json { body, usage })
 }
@@ -169,7 +169,7 @@ fn collected_reply(
             if let Some(usage) = &usage {
                 completion["usage"] = canonical_to_chat_usage(usage);
             }
-            openai_completion_to_client(completion, client, &prepared.custom_tool_names)
+            openai_completion_to_client(completion, client, &prepared.responses_tools)
         }
     };
     Ok(ChatReply::Json { body, usage })
@@ -385,7 +385,7 @@ impl Prepared {
             // Hanya dipakai untuk menaksir token bila upstream tidak melaporkannya.
             body: Some(req.body.clone()),
             tool_name_map: self.tool_name_map.clone(),
-            custom_tool_names: self.custom_tool_names.clone(),
+            responses_tools: self.responses_tools.clone(),
             hide_usage_trailer: self.usage_injected,
             ..Default::default()
         }

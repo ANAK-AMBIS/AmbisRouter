@@ -3,13 +3,14 @@
 
 use ambis_engine::chat_core::non_streaming::translate_non_streaming_response;
 use ambis_engine::chat_core::response_translate::{
-    chat_completion_to_responses, extract_reasoning_text, ollama_body_to_openai,
+    chat_completion_to_responses, ollama_body_to_openai,
 };
+use ambis_engine::translator::responses_tools::ResponsesTools;
 use ambis_engine::wire::Format;
 use serde_json::json;
 
-fn no_custom() -> std::collections::HashSet<String> {
-    std::collections::HashSet::new()
+fn no_custom() -> ResponsesTools {
+    ResponsesTools::default()
 }
 
 #[test]
@@ -146,17 +147,6 @@ fn ollama_body_to_openai_via_non_stream_dispatch() {
 }
 
 #[test]
-fn extract_reasoning_text_aliases() {
-    assert_eq!(extract_reasoning_text(&json!({ "reasoning_content": "a" })), "a");
-    assert_eq!(extract_reasoning_text(&json!({ "reasoning": "b" })), "b");
-    assert_eq!(
-        extract_reasoning_text(&json!({ "reasoning_details": [{ "text": "c" }, { "content": "d" }] })),
-        "cd"
-    );
-    assert_eq!(extract_reasoning_text(&json!({})), "");
-}
-
-#[test]
 fn claude_to_responses_goes_through_the_openai_hub() {
     let body = json!({
         "id": "msg_1", "model": "claude-x", "type": "message",
@@ -168,7 +158,7 @@ fn claude_to_responses_goes_through_the_openai_hub() {
         "stop_reason": "tool_use",
         "usage": { "input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 2 }
     });
-    let custom = std::collections::HashSet::from(["apply_patch".to_string()]);
+    let custom = ResponsesTools { custom: ["apply_patch".to_string()].into(), ..Default::default() };
     let out = translate_non_streaming_response(&body, Format::Claude, Format::OpenaiResponses, &custom);
     assert_eq!(out["object"], json!("response"));
     assert_eq!(out["status"], json!("completed"));

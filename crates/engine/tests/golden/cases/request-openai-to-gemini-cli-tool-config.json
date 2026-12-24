@@ -3,7 +3,7 @@
   "kind": "request",
   "generatedBy": "scripts/golden.mjs (requestId/sessionId di-stub deterministik engine — credentials RequestContext belum ada; thinkingConfig + maxOutputTokens dari applyThinking gemini-level)",
   "source": {
-    "referenceVersion": "0.5.112"
+    "referenceVersion": "0.6.5"
   },
   "input": {
     "from": "openai",

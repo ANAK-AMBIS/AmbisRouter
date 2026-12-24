@@ -2,10 +2,10 @@
 //! (`thinkingLevels.js`). Tabelnya dibuat oleh `scripts/gen-capabilities.mjs`.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+use crate::live::Live;
 use crate::registry::Registry;
 use crate::translator::openai_claude::looks_like_vision_model;
 
@@ -19,8 +19,10 @@ pub struct Capabilities {
     pub thinking_format: Option<&'static str>,
     pub thinking_can_disable: bool,
     pub thinking_range: Option<(f64, f64)>,
-    /// Hanya format zai: model menerima `reasoning_effort`.
+    /// Model menerima effort eksplisit di endpoint yang biasanya membuangnya.
     pub thinking_effort_supported: bool,
+    /// Level yang disebut langsung untuk model ini, lebih kuat dari pola.
+    pub thinking_levels: Option<&'static [String]>,
     /// Pengganti `thinking.type: "disabled"` untuk model yang menolaknya.
     pub thinking_off_type: Option<&'static str>,
     /// `false` = model menolak `tool_choice` any/tool.
@@ -38,6 +40,7 @@ pub const DEFAULT_CAPABILITIES: Capabilities = Capabilities {
     thinking_can_disable: true,
     thinking_range: None,
     thinking_effort_supported: false,
+    thinking_levels: None,
     thinking_off_type: None,
     forced_tool_choice: true,
     context_window: 200_000,
@@ -61,6 +64,7 @@ struct Row {
     thinking_can_disable: Option<bool>,
     thinking_range: Option<Range>,
     thinking_effort_supported: Option<bool>,
+    thinking_levels: Option<Vec<String>>,
     thinking_off_type: Option<String>,
     forced_tool_choice: Option<bool>,
     context_window: Option<i64>,
@@ -80,6 +84,7 @@ impl Row {
                 (r.min.unwrap_or(f64::NEG_INFINITY), r.max.unwrap_or(f64::INFINITY))
             }),
             thinking_effort_supported: self.thinking_effort_supported.unwrap_or(false),
+            thinking_levels: self.thinking_levels.as_deref(),
             thinking_off_type: self.thinking_off_type.as_deref(),
             forced_tool_choice: self.forced_tool_choice.unwrap_or(true),
             context_window: self.context_window.unwrap_or(d.context_window),
@@ -103,7 +108,7 @@ struct LevelPattern {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Tables {
+pub(crate) struct Tables {
     models: HashMap<String, Row>,
     providers: HashMap<String, HashMap<String, Row>>,
     patterns: Vec<PatternRow>,
@@ -112,9 +117,14 @@ struct Tables {
     max_effort_levels: Vec<String>,
 }
 
+static TABLES: Live<Tables> = Live::new();
+
+pub(crate) fn install(tables: Tables) {
+    TABLES.set(tables);
+}
+
 fn tables() -> &'static Tables {
-    static TABLES: OnceLock<Tables> = OnceLock::new();
-    TABLES.get_or_init(|| {
+    TABLES.get(|| {
         serde_json::from_str(CAPABILITIES_JSON).expect("assets/capabilities.json harus valid")
     })
 }
@@ -181,9 +191,37 @@ fn commandcode_text_only(model: &str) -> bool {
 
 /// `getCapabilitiesForModel(provider, model)`: baris provider → baris model → pola → default.
 pub fn get_capabilities_for_model(provider: &str, model: &str) -> Capabilities {
-    let mut caps = known_capabilities(provider, model).unwrap_or(DEFAULT_CAPABILITIES);
-    caps.vision = caps.vision || (!model.is_empty() && looks_like_vision_model(model));
-    caps
+    known_capabilities(provider, model).unwrap_or_else(|| Capabilities {
+        vision: !model.is_empty() && looks_like_vision_model(model),
+        ..DEFAULT_CAPABILITIES
+    })
+}
+
+/// `glm-5-4-air` ditulis `glm-5.4-air` di tabel.
+fn dotted_glm(model: &str) -> String {
+    let versioned = model.get(..4).filter(|p| p.eq_ignore_ascii_case("glm-")).and_then(|_| {
+        let (major, rest) = model[4..].split_once('-')?;
+        let minor = rest.split('-').next()?;
+        let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        (number(major) && number(minor)).then(|| format!("glm-{major}.{rest}"))
+    });
+    versioned.unwrap_or_else(|| model.to_string())
+}
+
+/// Spasi dan garis bawah menjadi satu tanda hubung.
+fn join_words(model: &str) -> String {
+    let mut out = String::with_capacity(model.len());
+    let mut gap = false;
+    for c in model.chars() {
+        let blank = c.is_whitespace() || c == '_';
+        if !blank {
+            out.push(c);
+        } else if !gap {
+            out.push('-');
+        }
+        gap = blank;
+    }
+    out
 }
 
 /// `None` = model tidak ada di tabel mana pun, jadi kemampuannya tidak diketahui.
@@ -206,15 +244,19 @@ pub fn known_capabilities(provider: &str, model: &str) -> Option<Capabilities> {
             thinking_format: Some("commandcode"),
             thinking_effort_supported: true,
             context_window: 1_000_000,
-            max_output: 384_000,
+            // Upstream menolak `max_tokens` di atas ini.
+            max_output: 200_000,
             ..DEFAULT_CAPABILITIES
         });
     }
 
-    let row = tables.models.get(base).or_else(|| tables.models.get(model)).or_else(|| {
+    let dotted = dotted_glm(base);
+    let exact = [base, model, &dotted].into_iter().find_map(|id| tables.models.get(id));
+    let row = exact.or_else(|| {
+        let spaced = join_words(&dotted);
         let mut patterns = tables.patterns.iter();
         patterns
-            .find(|row| match_pattern(&row.pattern, base) || match_pattern(&row.pattern, model))
+            .find(|row| [&dotted, model, &spaced].into_iter().any(|id| match_pattern(&row.pattern, id)))
             .map(|row| &row.caps)
     });
     row.map(|row| {
@@ -246,29 +288,34 @@ pub fn get_thinking_levels(provider: &str, model: &str) -> Option<Vec<String>> {
         return None;
     }
     let tables = tables();
+    let base = model.strip_suffix(')').and_then(|m| m.rsplit_once('(')).map_or(model, |(id, _)| id.trim_end());
+    let codebuddy = |id: &str| matches!(id, "codebuddy-cn" | "codebuddy-intl");
     let declared = (provider == "codex")
         .then(|| Registry::global().get("codex"))
         .flatten()
-        .and_then(|codex| codex.models.iter().find(|m| m.id == model))
-        .map(|m| &m.thinking_levels)
+        .and_then(|codex| codex.models.iter().find(|m| m.id == base))
+        .map(|m| m.thinking_levels.as_slice())
         .filter(|levels| !levels.is_empty());
     let levels = declared
+        .or(caps.thinking_levels)
         .or_else(|| {
             tables
                 .level_patterns
                 .iter()
                 .find(|row| {
-                    row.provider.as_deref().is_none_or(|p| p == provider)
+                    row.provider
+                        .as_deref()
+                        .is_none_or(|p| p == provider || (codebuddy(p) && codebuddy(provider)))
                         && match_pattern(&row.pattern, model)
                 })
-                .map(|row| &row.levels)
+                .map(|row| row.levels.as_slice())
         })
         .or_else(|| {
-            (provider.starts_with("openai-compatible-") && openai_max_effort_model(model))
-                .then_some(&tables.max_effort_levels)
+            (provider.starts_with("openai-compatible-") && openai_max_effort_model(base))
+                .then_some(tables.max_effort_levels.as_slice())
         })
-        .or_else(|| tables.levels_by_format.get(caps.thinking_format?))
-        .or_else(|| tables.levels_by_format.get("qwen"))?;
+        .or_else(|| tables.levels_by_format.get(caps.thinking_format?).map(Vec::as_slice))
+        .or_else(|| tables.levels_by_format.get("qwen").map(Vec::as_slice))?;
     Some(
         levels
             .iter()

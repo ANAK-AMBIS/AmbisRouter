@@ -140,8 +140,8 @@ fn default_executor_matches_reference_snapshot() {
     assert!(!providers.is_empty(), "fixture kosong");
     assert_eq!(
         providers.len(),
-        76,
-        "fixture harus memuat 76 provider non-specialized"
+        87,
+        "fixture harus memuat 87 provider non-specialized"
     );
 
     let registry = Registry::global();
@@ -201,5 +201,5 @@ fn default_executor_matches_reference_snapshot() {
         failures.len(),
         failures.join("\n\n")
     );
-    assert_eq!(covered, 76, "jumlah provider yang di-cover harus 76");
+    assert_eq!(covered, 87, "jumlah provider yang di-cover harus 87");
 }

@@ -1,8 +1,6 @@
 //! Non-streaming response translate — port `open-sse/handlers/chatCore/nonStreamingHandler.js`
 //! (Fase 4C-C). Murni: translate body provider format → format klien.
 
-use std::collections::HashSet;
-
 use serde_json::{json, Map, Value};
 
 use crate::chat_core::response_translate::{
@@ -10,6 +8,7 @@ use crate::chat_core::response_translate::{
 };
 use crate::stream::canonicalize_usage;
 use crate::translator::responses_stream::responses_usage_to_openai;
+use crate::translator::responses_tools::ResponsesTools;
 use crate::wire::Format;
 
 fn now_ms() -> u64 {
@@ -25,7 +24,7 @@ pub fn translate_non_streaming_response(
     response_body: &Value,
     provider_format: Format,
     client_format: Format,
-    custom_tool_names: &HashSet<String>,
+    responses_tools: &ResponsesTools,
 ) -> Value {
     if provider_format == client_format {
         return response_body.clone();
@@ -33,7 +32,7 @@ pub fn translate_non_streaming_response(
     openai_completion_to_client(
         to_openai_completion(response_body, provider_format),
         client_format,
-        custom_tool_names,
+        responses_tools,
     )
 }
 
@@ -54,10 +53,10 @@ pub fn to_openai_completion(response_body: &Value, provider_format: Format) -> V
 pub fn openai_completion_to_client(
     completion: Value,
     client_format: Format,
-    custom_tool_names: &HashSet<String>,
+    responses_tools: &ResponsesTools,
 ) -> Value {
     match client_format {
-        Format::OpenaiResponses => chat_completion_to_responses(&completion, custom_tool_names),
+        Format::OpenaiResponses => chat_completion_to_responses(&completion, responses_tools),
         Format::Claude => open_ai_completion_to_claude_message(&completion),
         _ => completion,
     }
@@ -315,7 +314,7 @@ mod tests {
     fn same_format_returns_unchanged() {
         let body = json!({ "choices": [] });
         assert_eq!(
-            translate_non_streaming_response(&body, Format::Openai, Format::Openai, &HashSet::new()),
+            translate_non_streaming_response(&body, Format::Openai, Format::Openai, &ResponsesTools::default()),
             body
         );
     }

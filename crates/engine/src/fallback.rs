@@ -39,11 +39,18 @@ const TEXT_RULES: &[(&str, &str, Pause)] = &[
     ("", "restricted due to unusual activity", Pause::Restricted),
     ("codebuddy-intl", "request illegal", Pause::Backoff),
     ("codebuddy-intl", "conversation id missing", Pause::Backoff),
+    // Satu klaster model NVIDIA sedang sakit; key-nya tetap sehat untuk model lain.
+    ("nvidia", "degraded", Pause::Fixed(Duration::from_secs(15 * 60))),
     ("", "no credentials", Pause::Fixed(LONG)),
     ("", "request not allowed", Pause::Fixed(SHORT)),
     ("", "improperly formed request", Pause::Fixed(LONG)),
     ("", "rate limit", Pause::Backoff),
     ("", "too many requests", Pause::Backoff),
+    // Groq melaporkan kuota token per menit sebagai 413.
+    ("", "rate_limit_exceeded", Pause::Backoff),
+    ("", "tokens per minute", Pause::Backoff),
+    ("", "requests per minute", Pause::Backoff),
+    ("", "exceeded your current quota", Pause::Backoff),
     ("", "quota exceeded", Pause::Backoff),
     ("", "insufficient credit", Pause::Backoff),
     ("", "credit balance is too low", Pause::Backoff),
@@ -196,6 +203,17 @@ mod tests {
         let google = json!({ "error": { "details": [{ "@type": "x" }, { "retryDelay": "33.4s" }] } });
         assert_eq!(retry_after_in_body(&google).as_deref(), Some("34"));
         assert_eq!(retry_after_in_body(&json!({ "error": "teks" })), None);
+    }
+
+    #[test]
+    fn quota_wording_wins_over_the_status_code() {
+        let groq = classify("groq", 413, "Limit 6000 tokens per minute: rate_limit_exceeded", None, 2).unwrap();
+        assert_eq!(groq.level, Some(3));
+        assert!(classify("groq", 413, "body too large", None, 0).is_none());
+        assert!(classify("gemini", 503, "You exceeded your current quota", None, 0).unwrap().level.is_some());
+        let sick = classify("nvidia", 400, "Function is DEGRADED", None, 0).unwrap();
+        assert_eq!((sick.cooldown.as_secs(), sick.whole_account), (900, false));
+        assert!(classify("openai", 400, "degraded", None, 0).is_none());
     }
 
     #[test]

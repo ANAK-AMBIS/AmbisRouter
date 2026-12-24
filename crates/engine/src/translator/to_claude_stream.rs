@@ -41,15 +41,33 @@ pub struct ToClaudeState {
     usage: Option<Value>,
 }
 
+/// Teks biasa dari `content`: string, atau array bagian yang hanya diambil teksnya.
+pub(crate) fn content_text(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => {
+            parts.iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect()
+        }
+        _ => String::new(),
+    }
+}
+
 /// Teks reasoning dari delta: `reasoning_content`, `reasoning`, atau `reasoning_details[]`.
-pub(super) fn extract_reasoning_text(delta: &Value) -> String {
+pub(crate) fn extract_reasoning_text(delta: &Value) -> String {
     for key in ["reasoning_content", "reasoning"] {
         if let Some(text) = delta.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
             return text.to_string();
         }
     }
     let Some(details) = delta.get("reasoning_details").and_then(Value::as_array) else {
-        return String::new();
+        // Mistral menaruh potongan thinking di dalam `content`, terpisah dari teks biasa.
+        return delta["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|part| part["type"] == "thinking")
+            .map(|part| content_text(&part["thinking"]))
+            .collect();
     };
     details
         .iter()
@@ -292,7 +310,8 @@ pub fn openai_to_claude_frame(state: &mut StreamState, chunk: &Value) -> Option<
         }));
     }
 
-    if let Some(text) = delta.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    let text = content_text(&delta["content"]);
+    if !text.is_empty() {
         st.close_tool(&mut out);
         if st.text_block.is_none() {
             st.close_text(&mut out);

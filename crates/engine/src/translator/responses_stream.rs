@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{json, Value};
 
+use super::responses_tools::ResponsesTools;
 use super::shared_stream::{build_chunk, reasoning_delta};
-use super::to_claude_stream::extract_reasoning_text;
+use super::to_claude_stream::{content_text, extract_reasoning_text};
 use super::StreamState;
 
 #[derive(Debug, Default)]
@@ -77,17 +78,9 @@ pub fn openai_usage_to_responses(usage: &Value) -> Option<Value> {
     }))
 }
 
-/// `{"input": "..."}` hasil pembungkusan custom tool → teks bebas aslinya.
-pub fn unwrap_custom_tool_input(arguments: &str) -> String {
-    serde_json::from_str::<Value>(arguments)
-        .ok()
-        .and_then(|v| v.get("input").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_else(|| arguments.to_string())
-}
-
 struct Emitter<'a> {
     st: &'a mut ToResponsesState,
-    custom: &'a HashSet<String>,
+    tools: &'a ResponsesTools,
     names: &'a HashMap<String, String>,
     now_ms: u64,
     out: Vec<Value>,
@@ -241,12 +234,13 @@ impl Emitter<'_> {
         let (Some(call_id), None, false) = (tool.id.clone(), tool.output_index, tool.name.is_empty()) else {
             return;
         };
-        let name = tool.name.clone();
+        let name = self.names.get(&tool.name).unwrap_or(&tool.name).clone();
         let index = self.next_output();
-        let item = tool_item(&call_id, &name, "", self.custom.contains(&name), "in_progress");
+        let item = self.tools.item(&call_id, &name, "", "in_progress");
         self.emit("response.output_item.added", json!({ "output_index": index, "item": item }));
         if let Some(tool) = self.st.tools.get_mut(&key) {
             tool.output_index = Some(index);
+            tool.name = name;
         }
     }
 
@@ -257,10 +251,12 @@ impl Emitter<'_> {
         if tool.id.is_none() {
             tool.id = call.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
         }
-        if tool.name.is_empty() {
-            if let Some(name) = function.get("name").and_then(Value::as_str) {
-                tool.name = self.names.get(name).cloned().unwrap_or_else(|| name.to_string());
-            }
+        // Alias namespace panjang; sebagian penyedia memecahnya ke beberapa chunk, sebagian lagi
+        // mengulang nama utuh di tiap chunk.
+        let grouped = !self.tools.namespaces.is_empty();
+        let complete = !tool.name.is_empty() && (!grouped || self.tools.namespaces.contains_key(&tool.name));
+        if tool.output_index.is_none() && !complete {
+            tool.name.push_str(function.get("name").and_then(Value::as_str).unwrap_or(""));
         }
         let args = match function.get("arguments") {
             Some(Value::String(args)) => args.clone(),
@@ -271,12 +267,14 @@ impl Emitter<'_> {
         tool.args.push_str(&args);
         // Argumen yang datang sebelum item diumumkan ikut dikirim di delta pertama.
         let pending = if already_open { args } else { tool.args.clone() };
-        self.announce_tool(key);
+        if !grouped || !tool.args.is_empty() {
+            self.announce_tool(key);
+        }
 
         let Some(tool) = self.st.tools.get(&key) else { return };
         let (Some(call_id), Some(index)) = (&tool.id, tool.output_index) else { return };
         // Input custom tool baru bisa dibuka dari bungkus JSON-nya setelah lengkap.
-        if pending.is_empty() || self.custom.contains(&tool.name) {
+        if pending.is_empty() || self.tools.is_custom(&tool.name) {
             return;
         }
         let data = json!({ "item_id": format!("fc_{call_id}"), "output_index": index, "delta": pending });
@@ -300,9 +298,9 @@ impl Emitter<'_> {
             let (Some(call_id), Some(index)) = (tool.id.clone(), tool.output_index) else { continue };
             let args = if tool.args.is_empty() { "{}".to_string() } else { tool.args.clone() };
             let name = tool.name.clone();
-            let custom = self.custom.contains(&name);
-            if custom {
-                let input = unwrap_custom_tool_input(&args);
+            let item = self.tools.item(&call_id, &name, &args, "completed");
+            if self.tools.is_custom(&name) {
+                let input = item["input"].clone();
                 let id = format!("ctc_{call_id}");
                 self.emit("response.custom_tool_call_input.delta", json!({
                     "item_id": id, "output_index": index, "delta": input,
@@ -312,10 +310,10 @@ impl Emitter<'_> {
                 }));
             } else {
                 self.emit("response.function_call_arguments.done", json!({
-                    "item_id": format!("fc_{call_id}"), "output_index": index, "name": name, "arguments": args,
+                    "item_id": format!("fc_{call_id}"), "output_index": index, "name": item["name"], "arguments": args,
                 }));
             }
-            self.item_done(index, tool_item(&call_id, &name, &args, custom, "completed"));
+            self.item_done(index, item);
         }
     }
 
@@ -335,28 +333,12 @@ impl Emitter<'_> {
     }
 }
 
-/// Item output `function_call` / `custom_tool_call`.
-pub fn tool_item(call_id: &str, name: &str, args: &str, custom: bool, status: &str) -> Value {
-    if custom {
-        json!({
-            "id": format!("ctc_{call_id}"), "type": "custom_tool_call", "status": status,
-            "call_id": call_id, "name": name,
-            "input": if args.is_empty() { String::new() } else { unwrap_custom_tool_input(args) },
-        })
-    } else {
-        json!({
-            "id": format!("fc_{call_id}"), "type": "function_call", "status": status,
-            "call_id": call_id, "name": name, "arguments": args,
-        })
-    }
-}
-
 /// Satu chunk OpenAI → event Responses `{event, data}`. `Value::Null` = akhir stream.
 pub fn openai_to_responses_frame(state: &mut StreamState, chunk: &Value) -> Option<Vec<Value>> {
     let now_ms = state.now_ms;
     let mut em = Emitter {
         st: &mut state.to_responses,
-        custom: &state.custom_tool_names,
+        tools: &state.responses_tools,
         names: &state.tool_name_map,
         now_ms,
         out: Vec::new(),
@@ -396,8 +378,9 @@ pub fn openai_to_responses_frame(state: &mut StreamState, chunk: &Value) -> Opti
 
     let delta = choice.get("delta").unwrap_or(&Value::Null);
     em.reasoning(&extract_reasoning_text(delta));
-    if let Some(content) = delta.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        em.content(content);
+    let content = content_text(&delta["content"]);
+    if !content.is_empty() {
+        em.content(&content);
     }
     let calls = delta.get("tool_calls").and_then(Value::as_array).filter(|c| !c.is_empty());
     if let Some(calls) = calls {
@@ -572,7 +555,10 @@ mod tests {
     fn to_responses(custom: &[&str], chunks: &[Value]) -> Vec<Value> {
         let mut state = StreamState {
             now_ms: 5000,
-            custom_tool_names: custom.iter().map(|s| s.to_string()).collect(),
+            responses_tools: ResponsesTools {
+                custom: custom.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut out = Vec::new();

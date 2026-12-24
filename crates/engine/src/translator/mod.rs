@@ -5,7 +5,7 @@
 //! belum diport kelihatan sebagai `None`, bukan panic. Selama Fase 2, daftar ini bertambah
 //! satu baris per pasangan yang lulus golden test.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde_json::Value;
 
@@ -26,6 +26,7 @@ mod openai_responses;
 // pub: test emas `tests/golden_translator.rs` memakai helper pair-1 langsung.
 pub mod openai_claude;
 pub mod responses_stream;
+pub mod responses_tools;
 mod shared;
 mod shared_stream;
 pub mod to_claude_stream;
@@ -37,9 +38,8 @@ pub struct TranslatedRequest {
     pub body: Value,
     /// Pemetaan nama tool yang diubah translator (mis. prefiks OAuth Claude).
     pub tool_name_map: HashMap<String, String>,
-    /// Nama tool `custom` milik klien Responses; di wire chat mereka menyamar sebagai function,
-    /// jadi responsnya harus dikembalikan sebagai `custom_tool_call`.
-    pub custom_tool_names: HashSet<String>,
+    /// Tool klien Responses yang menyamar sebagai function di wire chat.
+    pub responses_tools: responses_tools::ResponsesTools,
 }
 
 /// Arah translasi satu frame SSE upstream → klien.
@@ -94,7 +94,7 @@ pub struct StreamState {
     pub kiro_claude: Option<Box<kiro::KiroClaudeState>>,
     /// Jam stream (epoch ms) untuk id dan `created` cadangan.
     pub now_ms: u64,
-    pub custom_tool_names: HashSet<String>,
+    pub responses_tools: responses_tools::ResponsesTools,
     pub to_claude: to_claude_stream::ToClaudeState,
     pub to_responses: responses_stream::ToResponsesState,
     pub from_responses: responses_stream::FromResponsesState,
@@ -253,7 +253,7 @@ impl Translator {
             Box::new(StreamState {
                 model: state.model.clone(),
                 tool_name_map: state.tool_name_map.clone(),
-                custom_tool_names: state.custom_tool_names.clone(),
+                responses_tools: state.responses_tools.clone(),
                 now_ms: state.now_ms,
                 ..Default::default()
             })
