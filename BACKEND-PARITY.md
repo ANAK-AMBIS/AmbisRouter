@@ -38,9 +38,9 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 | Translator | `GET /api/translator/{load,console-logs}`, `POST|PUT /api/translator/save`, `POST /api/translator/{translate,send}`, `GET /api/translator/console-logs/stream` |
 | MCP | `GET /api/mcp/{plugin}`, `GET /api/mcp/{plugin}/sse`, `POST /api/mcp/{plugin}/message` |
 | pxlpipe | `GET /api/pxpipe/{health,status,stats,logs}`, `POST /api/pxpipe/{start,stop,restart,install}` |
-| Legacy bridge | `GET/PUT/PATCH /api/connections`, `PUT /api/settings`, `POST /api/import/9router` |
+| Legacy bridge | `GET/PUT/PATCH /api/connections`, `PUT /api/settings`, `GET/POST /api/import/9router` (GET = pratinjau) |
 
-Sumber data: `ambis-config.json` (source of truth). Import SQLite 9router sekarang juga membaca `proxyPools`, `usageHistory`, `requestDetails`, `customModels`, `disabledModels`, `mitmAlias`, dan `apiKeys.accessRestricted/accessAllow`.
+Sumber data: `ambis-router.sqlite` (skema `crates/db`). Impor SQLite 9router juga membaca `proxyPools`, `usageHistory`, `requestDetails` (tanpa isi percakapan), `customModels`, `disabledModels`, `mitmAlias`, dan `apiKeys.accessRestricted/accessAllow`.
 
 Data engine dibuat dari salinan 9router: `node scripts/gen-registry.mjs` (provider dan model) dan `node scripts/gen-capabilities.mjs` (kemampuan model). Tes golden membandingkan hasil terjemahan dengan 9router asli.
 

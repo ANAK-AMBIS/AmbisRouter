@@ -1,6 +1,6 @@
 # Rencana: AmbisRouter sebagai 9router versi Rust yang diinstal per orang
 
-Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`). Berikutnya Tahap 3.
+Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`). Berikutnya Tahap 4.
 Dokumen ini menggantikan [`PLAN-REWRITE-9ROUTER.md`](docs/arsip/PLAN-REWRITE-9ROUTER.md) untuk urutan kerja. Detail kontrak di dokumen lama (cooldown, timeout, bentuk error) tetap berlaku.
 
 ## Tujuan
@@ -14,7 +14,7 @@ Satu orang mengunduh satu file, menjalankannya, lalu browser terbuka ke dashboar
 | Repo yang dikerjakan | `AmbisRouter` (repo ini) | Sudah satu proses, satu port, dashboard Svelte, login OAuth, dan API pengelolaan. AmbisRouterWeb sudah membuang tiga hal terakhir. |
 | AmbisRouterWeb | Tidak diubah, hanya jadi sumber kode | Tetap jalan sebagai versi hosting. |
 | Framework | **Laravel Rust 0.5** (`laravel-rust`) sebagai aplikasi utama | Memegang siklus hidup server, middleware, dan rute. Dibangun di atas axum, jadi handler yang sudah ada tetap terpakai dan bisa dipindah bertahap. `crates/engine` dan `crates/db` tetap bebas framework. |
-| Penyimpanan | SQLite lewat `crates/db` | Skemanya sudah kompatibel dengan 9router. Sekarang seluruh file JSON ditulis ulang di setiap perubahan. |
+| Penyimpanan | SQLite lewat `crates/db` | Skemanya sudah kompatibel dengan 9router. Sebelumnya seluruh file JSON ditulis ulang di setiap perubahan. |
 | Folder data | Folder sendiri, data 9router **diimpor** (disalin) | Dua aplikasi menulis database yang sama berisiko merusak data, apalagi skema 9router terus berubah. |
 | Alamat | `127.0.0.1`, akses LAN harus dinyalakan sendiri | Versi pribadi tidak boleh terbuka ke jaringan secara default. |
 
@@ -105,6 +105,8 @@ Setiap tahap berakhir dengan aplikasi yang tetap bisa dijalankan. Ukuran: K = ke
 - Impor dari 9router dengan pratinjau, bukan langsung menimpa.
 
 **Selesai jika:** data lama berpindah utuh, dan impor kedua kali tidak membuat data ganda.
+
+**Hasil:** diuji pada salinan data asli. Config lama sama persis setelah dipindah, dan impor kedua dari 9router (17 koneksi, 3.113 catatan pemakaian) menambah 0 baris. Isi percakapan di `requestDetails` 9router (632 MB pada data itu) sengaja tidak disalin. Model dengan prefix provider kustom 9router langsung bisa dipakai setelah impor.
 
 ### Tahap 4: Fitur inti 9router (B)
 

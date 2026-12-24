@@ -13,10 +13,14 @@ src/app.rs     aplikasi Laravel Rust: siklus hidup server, middleware, /up
 src/           gateway /v1/*, CRUD /api/*, OAuth, dashboard tertanam (web/dist)
 src/chat.rs    pilih akun, pindah akun, catat pemakaian untuk endpoint chat
 crates/engine  registry provider, terjemahan format, pengiriman ke provider, proxy
-crates/db      penyimpanan SQLite (belum dipakai exe, lihat Tahap 3)
+crates/db      skema, migrasi, dan backup SQLite; dipakai lewat src/database.rs
 ```
 
-Konfigurasi sumber kebenaran: `DATA_DIR/ambis-config.json` (atomic write). Data 9router disalin lewat tombol impor di Settings; database aslinya hanya dibaca.
+Config dan riwayat pemakaian tersimpan di `DATA_DIR/ambis-router.sqlite`. Cadangannya ada di `DATA_DIR/ambis-router-backups/`, dibuat otomatis sebelum impor dan sebelum memulihkan config; tiga yang terakhir disimpan. Rute gaya Laravel bisa memakai database yang sama lewat `laravel::db`.
+
+Versi lama menyimpan data di `ambis-config.json` dan `usage.jsonl`. Saat pertama dijalankan, versi ini memindahkan isinya sekali ke SQLite, lalu memindahkan kedua file itu ke folder cadangan. Kalau JSON-nya rusak, aplikasi berhenti dengan pesan dan file tidak disentuh.
+
+Data 9router disalin lewat **Settings → Periksa data 9router**: dashboard menunjukkan dulu apa yang baru, berbeda, dan sama. Data di sini hanya diganti kalau Anda mencentangnya, dan impor boleh diulang tanpa membuat data ganda. Password, login, dan aturan API key tidak ikut diimpor, begitu juga isi percakapan di riwayat 9router. Database aslinya hanya dibaca.
 
 Cakupan route: [BACKEND-PARITY.md](BACKEND-PARITY.md). Katalog: 118 provider, 143 preset, 1267 model.
 
@@ -73,7 +77,7 @@ Buka `http://localhost:20128`. Password pertama ada di `docker compose logs`.
 
 ## Env
 
-- `DATA_DIR` — default `%APPDATA%\AmbisRouter` (Windows) atau `~/.ambis-router`. Instalasi lama yang sudah punya `~/.9router/ambis-config.json` tetap memakai folder itu
+- `DATA_DIR` — default `%APPDATA%\AmbisRouter` (Windows) atau `~/.ambis-router`. Instalasi lama yang datanya ada di `~/.9router` tetap memakai folder itu
 - `PORT` — default `20128`
 - `HOST` — default `127.0.0.1`
 - `ALLOWED_HOSTS` — nama domain tambahan, dipisah koma
@@ -97,13 +101,13 @@ Buka `http://localhost:20128`. Password pertama ada di `docker compose logs`.
 - `/api/{settings,connections,keys,combos,aliases,usage,proxy-pools,tags,provider-nodes,translator,mcp,pxpipe,cli-tools}`
 - `/api/oauth/*` — import, device, authorize, native, web, kiro social, minimax lease, mimo ECDH
 - `/api/auth/{oidc,saml}/*` — SSO login
-- `POST /api/import/9router`
+- `GET /api/import/9router` (pratinjau), `POST` dengan `{"overwrite": false}` (jalankan)
 
 Semua `/v1` memakai API key lewat `Authorization: Bearer`, `x-api-key`, atau `x-goog-api-key`. Model ditulis `provider/model`, nama alias, atau nama combo.
 
 Provider yang jalur chat-nya belum didukung menjawab 501: Antigravity, Kiro, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua provider `*-web`.
 
-Usage ditulis ke `DATA_DIR/usage.jsonl` saat jawaban selesai, dengan token dari provider. Kalau provider tidak melaporkannya, angkanya ditaksir. Klien yang memutus lebih dulu tercatat dengan status 499.
+Usage dicatat ke SQLite saat jawaban selesai, dengan token dari provider. Kalau provider tidak melaporkannya, angkanya ditaksir. Klien yang memutus lebih dulu tercatat dengan status 499.
 
 ## Test
 
@@ -117,7 +121,7 @@ cd web && npm ci && npm run check && npm run test && npm run build
 
 ## Status
 
-Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **605 passed, 0 failed** (24 Desember 2026, Windows).
+Route inti dashboard + auth + OAuth + media/video/native + CLI/headroom/tunnel + translator/MCP/pxlpipe + probes + usage SSE sudah di-port. Test Rust: **615 passed, 0 failed** (24 Desember 2026, Windows).
 
 Peringatan produksi:
 
