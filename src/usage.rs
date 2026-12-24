@@ -42,6 +42,7 @@ impl Recorder {
             cached_tokens: 0,
             saved_tokens: 0,
             cost: 0.0,
+            api_key: crate::key_access::caller_key(),
         };
         let rates = pricing::rates(&state.loader.snapshot().pricing, provider, model);
         Self { db: state.db.clone(), event, started, rates, saving: None }
@@ -87,6 +88,7 @@ pub(crate) fn event_row(event: &UsageEvent) -> Value {
         "provider": event.provider,
         "model": event.model,
         "connectionId": event.connection_id,
+        "apiKey": event.api_key,
         "promptTokens": event.prompt_tokens,
         "completionTokens": event.completion_tokens,
         "status": event.status,
@@ -216,16 +218,57 @@ impl Database {
         self.write(|tx| insert_rows(tx, &[event_row(event)]))
     }
 
+    /// Dolar dan token yang sudah dipakai sebuah API key sejak `since` (ISO).
+    pub fn key_spend(&self, key: &str, since: Option<&str>) -> Result<(f64, f64), BridgeError> {
+        self.read(|db| {
+            let sql = "SELECT TOTAL(cost), TOTAL(promptTokens + completionTokens)
+                       FROM usageHistory WHERE apiKey = ?1 AND timestamp >= ?2";
+            Ok(db.query_row(sql, [key, since.unwrap_or("")], |r| Ok((r.get(0)?, r.get(1)?)))?)
+        })
+    }
+
+    /// Pemakaian setiap API key yang terdaftar, termasuk yang belum pernah dipakai.
+    pub fn usage_by_key(&self, since: Option<&str>, id: Option<&str>) -> Result<Vec<Value>, BridgeError> {
+        self.read(|db| {
+            let mut statement = db.prepare(
+                "SELECT k.id, k.name, COUNT(h.id), TOTAL(h.promptTokens), TOTAL(h.completionTokens),
+                   TOTAL(h.cost), MAX(h.timestamp)
+                 FROM apiKeys k LEFT JOIN usageHistory h ON h.apiKey = k.key AND h.timestamp >= ?1
+                 WHERE ?2 IS NULL OR k.id = ?2
+                 GROUP BY k.id, k.name ORDER BY k.createdAt, k.id",
+            )?;
+            let found = statement.query_map(params![since.unwrap_or(""), id], |r| {
+                Ok(json!({
+                    "keyId": r.get::<_, String>(0)?,
+                    "keyName": r.get::<_, Option<String>>(1)?,
+                    "requests": r.get::<_, i64>(2)?,
+                    "promptTokens": r.get::<_, f64>(3)? as i64,
+                    "completionTokens": r.get::<_, f64>(4)? as i64,
+                    "cost": r.get::<_, f64>(5)?,
+                    "lastUsed": r.get::<_, Option<String>>(6)?,
+                }))
+            })?;
+            Ok(found.collect::<Result<_, _>>()?)
+        })
+    }
+
     /// Baris terbaru lebih dulu, tanpa API key.
     pub fn recent_usage(&self, limit: usize) -> Result<Vec<Value>, BridgeError> {
+        self.recent_usage_of(None, limit)
+    }
+
+    /// `key` = isi API key; `None` berarti semua.
+    pub fn recent_usage_of(&self, key: Option<&str>, limit: usize) -> Result<Vec<Value>, BridgeError> {
         let sql = format!(
             "SELECT id, timestamp, provider, model, connectionId, endpoint, promptTokens,
                completionTokens, cost, CAST(status AS INTEGER), {CACHED}, {LATENCY},
                json_extract(meta, '$.savedTokens')
-             FROM usageHistory ORDER BY timestamp DESC, id DESC LIMIT {limit}"
+             FROM usageHistory WHERE ?1 IS NULL OR apiKey = ?1
+             ORDER BY timestamp DESC, id DESC LIMIT {limit}"
         );
         self.read(|db| {
-            rows(db, &sql, |r| {
+            let mut statement = db.prepare(&sql)?;
+            let found = statement.query_map([key], |r| {
                 Ok(json!({
                     "id": r.get::<_, i64>(0)?,
                     "timestamp": r.get::<_, String>(1)?,
@@ -241,12 +284,14 @@ impl Database {
                     "latencyMs": r.get::<_, Option<f64>>(11)?.unwrap_or(0.0) as i64,
                     "savedTokens": r.get::<_, Option<f64>>(12)?.unwrap_or(0.0) as i64,
                 }))
-            })
+            })?;
+            Ok(found.collect::<Result<_, _>>()?)
         })
     }
 
     /// Jumlah keseluruhan dan per kelompok sejak `since` (ISO); `None` berarti sejak awal.
-    pub fn usage_stats(&self, since: Option<&str>) -> Result<Value, BridgeError> {
+    /// `key` = isi API key; `None` berarti semua.
+    pub fn usage_stats(&self, since: Option<&str>, key: Option<&str>) -> Result<Value, BridgeError> {
         let since = since.unwrap_or("");
         let last10 = iso(Utc::now().timestamp_millis() - 600_000);
         self.read(|db| {
@@ -255,9 +300,9 @@ impl Database {
                    TOTAL(cost), TOTAL(CAST(status AS INTEGER) >= 400), AVG({LATENCY}),
                    TOTAL(timestamp >= ?2),
                    TOTAL(json_extract(meta, '$.savedTokens'))
-                 FROM usageHistory WHERE timestamp >= ?1"
+                 FROM usageHistory WHERE timestamp >= ?1 AND (?3 IS NULL OR apiKey = ?3)"
             );
-            let mut out = db.query_row(&sql, [since, &last10], |r| {
+            let mut out = db.query_row(&sql, params![since, last10, key], |r| {
                 let whole = |i: usize| Ok::<_, rusqlite::Error>(r.get::<_, f64>(i)? as i64);
                 Ok(json!({
                     "totalRequests": r.get::<_, i64>(0)?,
@@ -278,14 +323,15 @@ impl Database {
                 ("byApiKey", "apiKey"),
                 ("byEndpoint", "endpoint"),
             ] {
-                out[name] = grouped(db, column, since)?;
+                out[name] = grouped(db, column, since, key)?;
             }
             let errors: Map<String, Value> = db
                 .prepare(
                     "SELECT COALESCE(provider, 'unknown'), COUNT(*) FROM usageHistory
-                     WHERE timestamp >= ?1 AND CAST(status AS INTEGER) >= 400 GROUP BY 1",
+                     WHERE timestamp >= ?1 AND (?2 IS NULL OR apiKey = ?2)
+                       AND CAST(status AS INTEGER) >= 400 GROUP BY 1",
                 )?
-                .query_map([since], |r| Ok((r.get(0)?, json!(r.get::<_, i64>(1)?))))?
+                .query_map(params![since, key], |r| Ok((r.get(0)?, json!(r.get::<_, i64>(1)?))))?
                 .collect::<Result<_, _>>()?;
             out["errorProvider"] = Value::Object(errors);
             Ok(out)
@@ -355,15 +401,15 @@ impl Database {
     }
 }
 
-fn grouped(db: &Sqlite, column: &str, since: &str) -> ambis_db::Result<Value> {
+fn grouped(db: &Sqlite, column: &str, since: &str, key: Option<&str>) -> ambis_db::Result<Value> {
     // ponytail: `column` konstanta dari pemanggil di atas, bukan input pengguna.
     let sql = format!(
         "SELECT COALESCE({column}, 'unknown'), COUNT(*), SUM(promptTokens + completionTokens), TOTAL(cost)
-         FROM usageHistory WHERE timestamp >= ?1 GROUP BY 1"
+         FROM usageHistory WHERE timestamp >= ?1 AND (?2 IS NULL OR apiKey = ?2) GROUP BY 1"
     );
     let mut out = Map::new();
     let mut statement = db.prepare(&sql)?;
-    let mut found = statement.query([since])?;
+    let mut found = statement.query(params![since, key])?;
     while let Some(row) = found.next()? {
         let mut name: String = row.get(0)?;
         if column == "apiKey" && name != "unknown" {

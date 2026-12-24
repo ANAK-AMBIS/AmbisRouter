@@ -27,7 +27,7 @@ use std::sync::Arc;
 pub async fn stream(State(state): State<Arc<Components>>) -> Result<Response, ApiError> {
     // `recent_usage` tidak membawa API key maupun isi request.
     let recent = state.db.recent_usage(20)?;
-    let stats = state.db.usage_stats(None)?;
+    let stats = state.db.usage_stats(None, None)?;
     let payload = json!({
         "stats": {
             "totalRequests": stats["totalRequests"],

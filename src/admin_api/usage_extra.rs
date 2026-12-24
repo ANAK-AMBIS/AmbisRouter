@@ -1,7 +1,7 @@
 //! Parity endpoint usage 9router. Sumber data: tabel `usageHistory` dan `requestDetails`.
 
 use crate::usage::iso;
-use crate::{ApiResult, Components};
+use crate::{ApiError, ApiResult, Components};
 use axum::extract::{Query, State};
 use axum::Json;
 use chrono::Utc;
@@ -31,11 +31,30 @@ fn period_start(period: &str) -> Option<String> {
 /// GET /api/usage/stats.
 pub async fn stats(State(state): State<Arc<Components>>, Query(query): Params) -> ApiResult {
     let since = query.get("period").and_then(|period| period_start(period));
-    let mut out = state.db.usage_stats(since.as_deref())?;
-    out["recentRequests"] = json!(state.db.recent_usage(10)?);
+    let snap = state.loader.snapshot();
+    let key = match query.get("keyId") {
+        None => None,
+        Some(id) => {
+            let found = snap.api_keys.iter().find(|k| k.id == *id);
+            Some(found.ok_or_else(|| ApiError::not_found(format!("key '{id}' tidak ada")))?.key.as_str())
+        }
+    };
+    let mut out = state.db.usage_stats(since.as_deref(), key)?;
+    out["recentRequests"] = json!(state.db.recent_usage_of(key, 10)?);
     out["pending"] = json!(0);
     out["activeRequests"] = json!(0);
     Ok(Json(out))
+}
+
+/// GET /api/usage/keys — pemakaian per API key, default 7d; `keyId` memilih satu.
+pub async fn keys(State(state): State<Arc<Components>>, Query(query): Params) -> ApiResult {
+    let period = query.get("period").map_or("7d", String::as_str);
+    let id = query.get("keyId").map(String::as_str);
+    let keys = state.db.usage_by_key(period_start(period).as_deref(), id)?;
+    if let Some(id) = id.filter(|_| keys.is_empty()) {
+        return Err(ApiError::not_found(format!("key '{id}' tidak ada")));
+    }
+    Ok(Json(json!({ "period": period, "keys": keys })))
 }
 
 /// GET /api/usage/history — sama seperti stats.

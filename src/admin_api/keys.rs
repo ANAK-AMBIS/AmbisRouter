@@ -1,5 +1,5 @@
 use crate::secrets::mask;
-use crate::{ApiError, ApiKey, ApiResult, Components};
+use crate::{key_access, ApiError, ApiKey, ApiResult, Components};
 use axum::extract::{Path, State};
 use axum::Json;
 use hmac::{Hmac, Mac};
@@ -54,12 +54,65 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}-{nanos}")
 }
 
-fn masked(keys: &[ApiKey]) -> Value {
-    let keys: Vec<ApiKey> = keys
-        .iter()
-        .map(|key| ApiKey { key: mask(&key.key), ..key.clone() })
-        .collect();
-    json!(keys)
+/// Key tersamar beserta keadaan batasnya.
+fn masked(state: &Components, keys: &[ApiKey]) -> Result<Value, ApiError> {
+    keys.iter()
+        .map(|key| {
+            let mut out = json!(ApiKey { key: mask(&key.key), ..key.clone() });
+            out["limitStatus"] = key_access::status(state, key)?;
+            Ok(out)
+        })
+        .collect()
+}
+
+/// Bagian yang boleh diubah. Hanya field yang dikirim yang tersentuh.
+fn apply(key: &mut ApiKey, body: &Value) -> Result<(), ApiError> {
+    let text = |field: &str, max: usize| match &body[field] {
+        Value::String(text) if text.trim().chars().count() > max => {
+            Err(ApiError::bad(format!("{field} paling panjang {max} karakter")))
+        }
+        Value::String(text) => Ok(Some(text.trim().to_owned()).filter(|text| !text.is_empty())),
+        Value::Null => Ok(None),
+        _ => Err(ApiError::bad(format!("{field} harus berupa teks"))),
+    };
+    if body.get("name").is_some() {
+        key.name = text("name", 100)?;
+    }
+    if body.get("note").is_some() {
+        key.note = text("note", 500)?;
+    }
+    if let Some(active) = body.get("isActive").or_else(|| body.get("is_active")) {
+        key.is_active = active.as_bool().ok_or_else(|| ApiError::bad("isActive harus true atau false"))?;
+    }
+    if let Some(access) = body.get("access") {
+        (key.access_restricted, key.access_allow) = key_access::parse_access(access)?;
+    }
+    if let Some(limit) = body.get("limit") {
+        key.limit = key_access::parse_limit(limit)?;
+    }
+    if let Some(at) = body.get("expiresAt") {
+        key.expires_at = key_access::parse_expiry(at)?;
+    }
+    Ok(())
+}
+
+/// PUT /api/keys/{id}: nama, catatan, jeda, model yang diizinkan, batas, dan masa berlaku.
+pub async fn update(
+    State(state): State<Arc<Components>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let mut snap = state.loader.snapshot().as_ref().clone();
+    let key = snap
+        .api_keys
+        .iter_mut()
+        .find(|k| k.id == id)
+        .ok_or_else(|| ApiError::not_found(format!("key '{id}' tidak ada")))?;
+    apply(key, &body)?;
+    let changed = key.clone();
+    state.config.save(&snap)?;
+    state.loader.invalidate();
+    Ok(Json(masked(&state, std::slice::from_ref(&changed))?[0].take()))
 }
 
 /// Kunci baru dengan bagian acak dari RNG sistem operasi.
@@ -78,7 +131,7 @@ pub(crate) fn new_key(machine_id: Option<String>, name: Option<String>) -> ApiKe
 
 pub async fn list(State(state): State<Arc<Components>>) -> ApiResult {
     let snap = state.loader.snapshot();
-    Ok(Json(masked(&snap.api_keys)))
+    Ok(Json(masked(&state, &snap.api_keys)?))
 }
 
 /// Kunci utuh, hanya saat pengguna menekan tombol salin.
@@ -115,26 +168,14 @@ pub async fn create(
                 .as_nanos();
             format!("key-{nanos}")
         });
-    let name = body.get("name").and_then(Value::as_str).map(str::to_owned);
     let machine_id = body
         .get("machineId")
         .or_else(|| body.get("machine_id"))
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let is_active = body
-        .get("isActive")
-        .or_else(|| body.get("is_active"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
 
-    let api_key = ApiKey {
-        id,
-        key,
-        name,
-        machine_id,
-        is_active,
-        ..Default::default()
-    };
+    let mut api_key = ApiKey { id, key, machine_id, is_active: true, ..Default::default() };
+    apply(&mut api_key, &body)?;
     let mut snap = state.loader.snapshot().as_ref().clone();
     if snap.api_keys.iter().any(|k| k.key == api_key.key || k.id == api_key.id) {
         return Err(ApiError::bad("API key ini sudah ada"));
@@ -157,7 +198,7 @@ pub async fn delete(
     }
     state.config.save(&snap)?;
     state.loader.invalidate();
-    Ok(Json(masked(&snap.api_keys)))
+    Ok(Json(masked(&state, &snap.api_keys)?))
 }
 
 /// Generate kunci baru (tanpa input manual) dan simpan. `machineId` opsional.
@@ -171,8 +212,8 @@ pub async fn generate(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let name = body.get("name").and_then(Value::as_str).map(str::to_owned);
-    let api_key = new_key(machine_id, name);
+    let mut api_key = new_key(machine_id, None);
+    apply(&mut api_key, &body)?;
     let mut snap = state.loader.snapshot().as_ref().clone();
     snap.api_keys.push(api_key.clone());
     state.config.save(&snap)?;

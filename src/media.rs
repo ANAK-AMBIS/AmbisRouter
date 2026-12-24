@@ -109,6 +109,9 @@ async fn proxy_media(
     };
 
     let snap = state.loader.snapshot();
+    if let Err(message) = crate::key_access::check_model(&snap, &requested) {
+        return error_response(StatusCode::FORBIDDEN, &message);
+    }
     let routes = match state.resolver.resolve(&snap, &requested) {
         Ok(routes) => state.combo.order(routes, &snap.settings, &serde_json::Value::Null),
         Err(e) => return error_response(StatusCode::BAD_REQUEST, &e.to_string()),
@@ -213,6 +216,9 @@ async fn audio_voices(State(state): State<Arc<Components>>, uri: Uri) -> Respons
             &format!("No credentials for provider: {name}"),
         );
     };
+    if let Err(message) = crate::key_access::check_account(&snap, &conn.provider) {
+        return error_response(StatusCode::FORBIDDEN, &message);
+    }
     let conn = fresh(&state, &snap, conn, Need::IfExpiring).await;
 
     let forwarded: Vec<(String, String)> =

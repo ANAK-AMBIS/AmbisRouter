@@ -8,7 +8,10 @@ use ambis_router::local_guard::{bind_host, own_address, port};
 use ambis_router::database::Database;
 use ambis_router::oauth::refresh::keep_fresh;
 use ambis_router::update::{self, Source, Stop, Updater};
-use ambis_router::{app, cli_tools, console_log, data_dir, desktop, router, setup, Components, WritableConfigStore};
+use ambis_router::provider_data::{self, ProviderData};
+use ambis_router::{
+    app, cli_tools, console_log, data_dir, desktop, live_models, router, setup, Components, WritableConfigStore,
+};
 use std::fs::{File, TryLockError};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -220,6 +223,7 @@ async fn serve(
 
     let mut components = open_data(&dir)?;
     components.updater = Some(updater.clone());
+    components.provider_data = Some(Arc::new(ProviderData::open(provider_data::Source::built_in(), &dir)));
     let components = Arc::new(components);
     let password = announce_first_run(&*components.config)?;
 
@@ -232,6 +236,8 @@ async fn serve(
     let browser = browser && host.is_loopback();
     tokio::spawn(keep_fresh(components.clone()));
     tokio::spawn(update::keep_checking(components.clone()));
+    tokio::spawn(provider_data::keep_fresh(components.clone()));
+    tokio::spawn(live_models::keep_synced(components.clone()));
     let server = app::application(router(components), &Database::file(&dir)).serve((host, port));
     tokio::pin!(server);
     let ready = async {

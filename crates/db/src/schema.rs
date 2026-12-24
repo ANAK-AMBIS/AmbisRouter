@@ -116,6 +116,11 @@ pub const TABLES: &[TableDef] = &[
             ("createdAt", "TEXT NOT NULL"),
             ("accessRestricted", "INTEGER DEFAULT 0"),
             ("accessAllow", "TEXT"),
+            ("note", "TEXT"),
+            ("limitType", "TEXT"),
+            ("limitValue", "REAL"),
+            ("limitReset", "TEXT"),
+            ("expiresAt", "TEXT"),
         ],
         composite_primary_key: None,
         indexes: &["CREATE INDEX IF NOT EXISTS idx_ak_key ON apiKeys(key)"],
@@ -166,6 +171,7 @@ pub const TABLES: &[TableDef] = &[
             "CREATE INDEX IF NOT EXISTS idx_uh_provider ON usageHistory(provider)",
             "CREATE INDEX IF NOT EXISTS idx_uh_model ON usageHistory(model)",
             "CREATE INDEX IF NOT EXISTS idx_uh_conn ON usageHistory(connectionId)",
+            "CREATE INDEX IF NOT EXISTS idx_uh_key_ts ON usageHistory(apiKey, timestamp)",
         ],
     },
     TableDef {
@@ -225,9 +231,9 @@ mod tests {
     }
 
     #[test]
-    fn seventeen_indexes_match_reference() {
+    fn eighteen_indexes_match_reference() {
         let total: usize = TABLES.iter().map(|def| def.indexes.len()).sum();
-        assert_eq!(total, 17);
+        assert_eq!(total, 18);
     }
 
     #[test]

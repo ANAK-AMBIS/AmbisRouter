@@ -1,6 +1,6 @@
 //! Alat untuk pembuat rilis; tidak ikut dipasang ke pengguna. Cara pakai: docs/rilis.md.
 
-use ambis_release::{generate_key, parse_version, public_key, sign, verify, Asset, Manifest};
+use ambis_release::{generate_key, open_data, parse_version, public_key, seal_data, sign, verify, Asset, Manifest, DATA_FILE};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -10,7 +10,9 @@ use std::process::ExitCode;
 const HELP: &str = "\
 ambis-release keygen <file kunci rahasia> <file kunci publik>
 ambis-release manifest <versi> <folder file rilis> <file kunci publik> [file catatan]
-    Kunci rahasia dibaca dari environment UPDATE_SIGNING_KEY.";
+ambis-release data <file kunci publik> <folder hasil>
+    Data provider dari crates/*/assets; jalankan di folder repo.
+manifest dan data membaca kunci rahasia dari environment UPDATE_SIGNING_KEY.";
 
 /// Nama file rilis: `ambis-router-<target>`, dengan `.exe` di Windows.
 const PREFIX: &str = "ambis-router-";
@@ -23,6 +25,7 @@ fn main() -> ExitCode {
         ["manifest", version, dir, public, notes] => {
             manifest(version, Path::new(dir), Path::new(public), Some(Path::new(notes)))
         }
+        ["data", public, out] => data(Path::new(public), Path::new(out)),
         _ => Err(HELP.into()),
     };
     match result {
@@ -50,15 +53,38 @@ fn keygen(secret_file: &Path, public_file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn manifest(version: &str, dir: &Path, public_file: &Path, notes: Option<&Path>) -> Result<(), String> {
-    parse_version(version).ok_or("versi harus berbentuk 1.2.3")?;
-    let read = |path: &Path| fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
-    let text = |path: &Path| read(path).map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned());
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn text(path: &Path) -> Result<String, String> {
+    Ok(String::from_utf8_lossy(&read(path)?).trim().to_owned())
+}
+
+/// (rahasia, publik), hanya kalau keduanya sepasang.
+fn keys(public_file: &Path) -> Result<(String, String), String> {
     let secret = std::env::var("UPDATE_SIGNING_KEY").map_err(|_| "UPDATE_SIGNING_KEY belum diisi")?;
     let public = text(public_file)?;
     if public_key(&secret)? != public {
         return Err(format!("UPDATE_SIGNING_KEY bukan pasangan {}", public_file.display()));
     }
+    Ok((secret, public))
+}
+
+fn data(public_file: &Path, out: &Path) -> Result<(), String> {
+    let (secret, public) = keys(public_file)?;
+    let json = ambis_release::data_bundle(Path::new("."))?;
+    let sealed = seal_data(&json, &secret)?;
+    open_data(&sealed, &public)?;
+    let file = out.join(DATA_FILE);
+    fs::write(&file, &sealed).map_err(|e| format!("{}: {e}", file.display()))?;
+    println!("{} ({} KB)", file.display(), sealed.len() / 1024);
+    Ok(())
+}
+
+fn manifest(version: &str, dir: &Path, public_file: &Path, notes: Option<&Path>) -> Result<(), String> {
+    parse_version(version).ok_or("versi harus berbentuk 1.2.3")?;
+    let (secret, public) = keys(public_file)?;
 
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {

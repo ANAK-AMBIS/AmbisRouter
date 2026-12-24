@@ -1,7 +1,7 @@
 //! Port probe endpoint 9router: `[id]/test`, `[id]/test-models`, `validate`, `test-batch`.
 //! URL upstream selalu berasal dari snapshot + `upstream_base`, bukan dari klien.
 
-use crate::{credentials, outbound, target_format, upstream_base, Components, Connection, Format};
+use crate::{credentials, live_models, outbound, target_format, upstream_base, Components, Connection, Format};
 use ambis_shared::providers as catalog;
 use axum::{
     extract::{Path, Query, State},
@@ -33,7 +33,7 @@ pub fn router() -> Router<Arc<Components>> {
 }
 
 fn alias_of(provider: &str) -> &str {
-    catalog::get(provider).map(|p| p.alias).unwrap_or(provider)
+    catalog::get(provider).map_or(provider, |p| &p.alias)
 }
 
 fn model_name(conn: &Connection) -> Option<String> {
@@ -211,7 +211,7 @@ pub async fn test_models(
     let alias = alias_of(&conn.provider);
     let mut models = Vec::new();
     let mut seen = HashSet::new();
-    for model in catalog::models_for(alias) {
+    for model in live_models::models_of(&live_models::saved(&state), &conn.provider) {
         push_model(
             &mut models,
             &mut seen,

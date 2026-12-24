@@ -59,7 +59,7 @@ const PROFILES: &[Profile] = &[
 /// Alias katalog (`cbai`, `wbai`) juga diterima supaya klien boleh pakai keduanya.
 fn profile(provider: &str) -> Option<&'static Profile> {
     PROFILES.iter().find(|p| p.id == provider).or_else(|| {
-        let id = ambis_shared::providers::get(provider)?.id;
+        let id = &ambis_shared::providers::get(provider)?.id;
         PROFILES.iter().find(|p| p.id == id)
     })
 }

@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 use crate::combo::{self, Strategy};
 use crate::oauth::refresh::{self, Need};
 use crate::token_saver::{self, TokenSaverConfig};
-use crate::{ensemble, outbound, usage, Components, Connection, Route, Snapshot};
+use crate::{ensemble, key_access, outbound, usage, Components, Connection, Route, Snapshot};
 
 /// Klien memutus koneksi sebelum jawaban selesai (konvensi nginx).
 const CLIENT_CLOSED: u16 = 499;
@@ -66,6 +66,9 @@ async fn handle(state: Arc<Components>, headers: &HeaderMap, raw: &[u8], client:
     };
     let requested = requested.to_string();
     let snap = state.loader.snapshot();
+    if let Err(message) = key_access::check_model(&snap, &requested) {
+        return error_response(client, &ChatError::new(403, message));
+    }
     let headers: BTreeMap<String, String> = headers
         .iter()
         .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
@@ -363,6 +366,9 @@ async fn compact(State(state): State<Arc<Components>>, raw: Bytes) -> Response {
         return fail(400, "invalid JSON: body must be an object");
     }
     let snap = state.loader.snapshot();
+    if let Err(message) = key_access::check_model(&snap, body["model"].as_str().unwrap_or_default()) {
+        return fail(403, &message);
+    }
     let attempts = match body["model"].as_str().filter(|m| !m.is_empty()) {
         Some(model) => match state.resolver.resolve(&snap, model) {
             Ok(routes) => candidates(&state, &snap, &state.combo.order(routes, &snap.settings, &body)),

@@ -104,6 +104,9 @@ async fn proxy_create(
     };
 
     let snap = state.loader.snapshot();
+    if let Err(message) = crate::key_access::check_model(&snap, &requested) {
+        return error_response(StatusCode::FORBIDDEN, &message);
+    }
     let routes = match state.resolver.resolve(&snap, &requested) {
         Ok(routes) => state.combo.order(routes, &snap.settings, &serde_json::Value::Null),
         Err(e) => return error_response(StatusCode::BAD_REQUEST, &e.to_string()),
@@ -205,6 +208,9 @@ async fn status(
     let Some(conn) = conn else {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "no credentials");
     };
+    if let Err(message) = crate::key_access::check_account(&snap, &conn.provider) {
+        return error_response(StatusCode::FORBIDDEN, &message);
+    }
     let conn = fresh(&state, &snap, conn, Need::IfExpiring).await;
     if key_of(&conn).is_none() {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "no credentials");

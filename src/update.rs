@@ -20,7 +20,7 @@ use crate::Components;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAX_MANIFEST: usize = 256 * 1024;
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+pub(crate) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Alasan server berhenti.
 #[derive(Debug, PartialEq)]
@@ -28,6 +28,21 @@ pub enum Stop {
     Quit,
     /// Exe baru yang sudah diperiksa, siap menggantikan yang sekarang.
     Update(PathBuf),
+}
+
+/// Kosong selama kunci rilis belum dibuat.
+pub(crate) fn public_key() -> &'static str {
+    option_env!("AMBIS_UPDATE_KEY").unwrap_or(include_str!("../release/update-key.pub")).trim()
+}
+
+pub(crate) fn releases() -> &'static str {
+    let url = option_env!("AMBIS_RELEASES_URL").unwrap_or("https://github.com/ANAK-AMBIS/AmbisRouter/releases");
+    url.trim_end_matches('/')
+}
+
+/// Pengguna tidak mematikan pemeriksaan harian di Settings.
+pub(crate) fn may_check(components: &Components) -> bool {
+    components.loader.snapshot().settings.extra.get("autoUpdateCheck") != Some(&Value::Bool(false))
 }
 
 /// Tempat mengambil rilis dan kunci untuk memeriksanya.
@@ -42,12 +57,10 @@ impl Source {
     /// Ditentukan saat exe dirilis, bukan lewat environment pengguna. `None` kalau exe dibuat
     /// sendiri dari kode sumber.
     pub fn built_in() -> Option<Self> {
-        let key = option_env!("AMBIS_UPDATE_KEY").unwrap_or(include_str!("../release/update-key.pub")).trim();
-        let releases =
-            option_env!("AMBIS_RELEASES_URL").unwrap_or("https://github.com/ANAK-AMBIS/AmbisRouter/releases");
+        let key = public_key();
         let target = option_env!("AMBIS_RELEASE_TARGET").unwrap_or("");
         (!key.is_empty() && !target.is_empty()).then(|| Self {
-            releases: releases.trim_end_matches('/').into(),
+            releases: releases().into(),
             key: key.into(),
             target: target.into(),
         })
@@ -179,9 +192,8 @@ pub async fn keep_checking(components: Arc<Components>) {
     };
     tokio::time::sleep(Duration::from_secs(5)).await;
     loop {
-        let wanted = components.loader.snapshot().settings.extra.get("autoUpdateCheck") != Some(&Value::Bool(false));
         let due = updater.state().checked.is_none_or(|at| at.elapsed().is_ok_and(|age| age >= DAY));
-        if wanted && due {
+        if due && may_check(&components) {
             match updater.check().await {
                 Ok(()) => {
                     if let Some(version) = updater.available() {
@@ -200,10 +212,10 @@ pub async fn keep_checking(components: Arc<Components>) {
 
 async fn newer_release(source: &Source) -> Result<Option<Manifest>, String> {
     let url = format!("{}/latest/download/update.json", source.releases);
-    let Some(manifest) = small_file(source, &url).await? else {
+    let Some(manifest) = small_file(&url, MAX_MANIFEST).await? else {
         return Ok(None);
     };
-    let signature = small_file(source, &format!("{url}.sig")).await?.ok_or("Rilis terbaru tidak bertanda tangan.")?;
+    let signature = small_file(&format!("{url}.sig"), MAX_MANIFEST).await?.ok_or("Rilis terbaru tidak bertanda tangan.")?;
     let manifest = verify(&manifest, &String::from_utf8_lossy(&signature), &source.key)?;
     // Rilis lama yang sah pun ditolak, supaya tidak ada yang bisa menurunkan versi.
     if parse_version(&manifest.version) <= parse_version(VERSION) {
@@ -215,10 +227,10 @@ async fn newer_release(source: &Source) -> Result<Option<Manifest>, String> {
     Ok(Some(manifest))
 }
 
-async fn get(source: &Source, url: &str) -> Result<reqwest::Response, String> {
+async fn get(url: &str) -> Result<reqwest::Response, String> {
     let client = reqwest::Client::builder()
         .user_agent("AmbisRouter")
-        .https_only(source.releases.starts_with("https://"))
+        .https_only(url.starts_with("https://"))
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
         .build()
@@ -227,8 +239,8 @@ async fn get(source: &Source, url: &str) -> Result<reqwest::Response, String> {
 }
 
 /// `None` kalau filenya tidak ada, misalnya karena belum pernah ada rilis.
-async fn small_file(source: &Source, url: &str) -> Result<Option<Vec<u8>>, String> {
-    let mut response = get(source, url).await?;
+pub(crate) async fn small_file(url: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
+    let mut response = get(url).await?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -238,8 +250,8 @@ async fn small_file(source: &Source, url: &str) -> Result<Option<Vec<u8>>, Strin
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "Unduhan terputus.")? {
         bytes.extend_from_slice(&chunk);
-        if bytes.len() > MAX_MANIFEST {
-            return Err("update.json terlalu besar.".into());
+        if bytes.len() > limit {
+            return Err("File di tempat rilis terlalu besar.".into());
         }
     }
     Ok(Some(bytes))
@@ -249,7 +261,7 @@ async fn download(source: &Source, version: &str, asset: &Asset, to: &Path) -> R
     if asset.name.contains(['/', '\\', '?', '#']) {
         return Err("Nama file rilis tidak sah.".into());
     }
-    let mut response = get(source, &format!("{}/download/v{version}/{}", source.releases, asset.name)).await?;
+    let mut response = get(&format!("{}/download/v{version}/{}", source.releases, asset.name)).await?;
     if !response.status().is_success() {
         return Err(format!("Unduhan gagal: tempat rilis menjawab {}.", response.status()));
     }

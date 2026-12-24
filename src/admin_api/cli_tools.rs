@@ -1,7 +1,7 @@
 //! Halaman CLI Tools: sambungkan alat coding di komputer ini ke router, atau lepaskan lagi.
 
 use crate::cli_tools::{self, Choice, Machine, Tool};
-use crate::{ApiError, ApiResult, Components, Snapshot};
+use crate::{key_access, ApiError, ApiResult, Components, Snapshot};
 use ambis_engine::capabilities::get_capabilities_for_model;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
@@ -71,7 +71,12 @@ async fn apply(
     }
     // `LOCAL_API_KEY` menggantikan semua API key yang tersimpan (lihat `require_auth`).
     let forced = std::env::var("LOCAL_API_KEY").ok().filter(|key| !key.is_empty());
-    let stored = || snap.api_keys.iter().find(|key| key.is_active).map(|key| key.key.clone());
+    // Alat coding butuh key yang masih berlaku; yang dibatasi ke model tertentu hanya kalau terpaksa.
+    let stored = || {
+        let mut usable = snap.api_keys.iter().filter(|key| key.is_active && !key_access::expired(key));
+        let first = usable.clone().next();
+        usable.find(|key| !key.access_restricted).or(first).map(|key| key.key.clone())
+    };
     let key = match forced.or_else(stored) {
         Some(key) => key,
         None if snap.settings.require_api_key => {

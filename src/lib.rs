@@ -13,7 +13,9 @@ pub mod dashboard_auth;
 pub mod database;
 pub mod desktop;
 mod ensemble;
+mod key_access;
 mod legacy;
+pub mod live_models;
 pub mod local_guard;
 pub mod media;
 pub mod media_extra;
@@ -21,6 +23,7 @@ pub mod media_video;
 pub mod model;
 pub mod oauth;
 pub mod outbound;
+pub mod provider_data;
 pub mod quota;
 pub mod secrets;
 pub mod setup;
@@ -34,7 +37,7 @@ pub use contracts::*;
 use axum::{
     body::Body,
     extract::{DefaultBodyLimit, State},
-    http::{header::AUTHORIZATION, Request, StatusCode},
+    http::{header::AUTHORIZATION, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
@@ -73,6 +76,8 @@ pub struct Components {
     pub machine: Option<cli_tools::Machine>,
     /// Kosong di test, supaya tidak ada yang menghubungi tempat rilis atau menghentikan proses.
     pub updater: Option<Arc<update::Updater>>,
+    /// Kosong di test: data provider berlaku untuk seluruh proses.
+    pub provider_data: Option<Arc<provider_data::ProviderData>>,
 }
 
 impl Components {
@@ -110,6 +115,7 @@ impl Components {
             db,
             machine: None,
             updater: None,
+            provider_data: None,
         }
     }
 }
@@ -168,14 +174,15 @@ async fn require_auth(
         .or_else(|| header("x-api-key"))
         .or_else(|| header("x-goog-api-key"));
 
+    let snap = state.loader.snapshot();
     let allowed = if let Ok(env_key) = std::env::var("LOCAL_API_KEY") {
         if !env_key.is_empty() {
             provided == Some(env_key.as_str())
         } else {
-            check_db_key(&state.loader.snapshot(), provided)
+            check_db_key(&snap, provided)
         }
     } else {
-        check_db_key(&state.loader.snapshot(), provided)
+        check_db_key(&snap, provided)
     };
 
     if !allowed {
@@ -185,7 +192,17 @@ async fn require_auth(
         )
             .into_response();
     }
-    next.run(req).await
+    // Batas key tetap berlaku walau `/v1` dibuka tanpa kewajiban API key.
+    let key = provided.and_then(|p| snap.api_keys.iter().find(|k| k.key == p)).cloned();
+    if let Some(key) = &key {
+        let path = req.uri().path();
+        let free = path.ends_with("/count_tokens")
+            || (req.method() == Method::GET && !path.ends_with("/web/fetch"));
+        if let Err(refused) = key_access::check_limits(&state, key, !free) {
+            return refused;
+        }
+    }
+    key_access::acting_as(key, next.run(req)).await
 }
 
 fn check_db_key(snap: &Snapshot, provided: Option<&str>) -> bool {
@@ -210,54 +227,12 @@ async fn health(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
 }
 
 async fn stats(State(state): State<Arc<Components>>) -> ApiResult {
-    let stats = state.db.usage_stats(None)?;
+    let stats = state.db.usage_stats(None, None)?;
     Ok(Json(json!({
         "requests": stats["totalRequests"],
         "prompt_tokens": stats["totalPromptTokens"],
         "completion_tokens": stats["totalCompletionTokens"],
     })))
-}
-
-/// URL katalog model untuk provider dengan endpoint /models publik.
-/// Hanya URL allowlisted (preset/env), bukan baseUrl bebas dari klien.
-fn models_catalog_url(provider: &str) -> Option<String> {
-    (provider == "openrouter").then(|| {
-        std::env::var("OPENROUTER_MODELS_URL")
-            .unwrap_or_else(|_| "https://openrouter.ai/api/v1/models".to_owned())
-    })
-}
-
-async fn upstream_model_ids(url: &str, api_key: Option<&str>) -> Vec<String> {
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()
-    else {
-        return vec![];
-    };
-    let mut request = client.get(url);
-    if let Some(key) = api_key {
-        request = request.bearer_auth(key);
-    }
-    let Ok(response) = request.send().await else {
-        return vec![];
-    };
-    if !response.status().is_success() {
-        return vec![];
-    }
-    let Ok(value) = response.json::<serde_json::Value>().await else {
-        return vec![];
-    };
-    value
-        .get("data")
-        .and_then(serde_json::Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
-                .map(|id| format!("openrouter/{id}"))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value> {
@@ -268,6 +243,7 @@ async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
         .cloned()
         .chain(snap.combos.iter().map(|c| c.name.clone()))
         .collect();
+    let lists = live_models::saved(&state);
     for conn in &snap.connections {
         if !conn.is_active {
             continue;
@@ -280,19 +256,15 @@ async fn models(State(state): State<Arc<Components>>) -> Json<serde_json::Value>
                 ids.push(format!("{}/{}", conn.provider, model));
             }
         }
-        // Katalog bawaan provider: koneksi yang cuma berisi apiKey/oauth (tanpa
-        // field model/models) tetap menampilkan model dari registry.
-        for preset in ambis_shared::providers::models_for(&conn.provider) {
-            ids.push(format!("{}/{}", conn.provider, preset.id));
-        }
-        if let Some(url) = models_catalog_url(&conn.provider) {
-            ids.extend(
-                upstream_model_ids(&url, conn.string("apiKey").as_deref()).await,
-            );
+        // Koneksi yang cuma berisi apiKey/oauth (tanpa field model/models) tetap menampilkan
+        // model provider-nya.
+        for model in live_models::models_of(&lists, &conn.provider) {
+            ids.push(format!("{}/{}", conn.provider, model.id));
         }
     }
     ids.sort();
     ids.dedup();
+    key_access::visible(&snap, &mut ids);
     let data: Vec<_> = ids
         .iter()
         .map(|id| json!({ "id": id, "object": "model", "owned_by": "ambis-router" }))

@@ -3,9 +3,10 @@
 //! Tabelnya sama dengan 9router, tetapi filenya sendiri (`ambis-router.sqlite`). Riwayat
 //! pemakaian dibaca lewat `usage.rs`; pemindahan dari file JSON versi lama ada di `legacy.rs`.
 
+use crate::live_models::{List, Lists};
 use crate::contracts::{
-    ApiKey, BridgeError, Combo, ConfigStore, Connection, ProviderNode, Settings, Snapshot,
-    WritableConfigStore,
+    ApiKey, BridgeError, Combo, ConfigStore, Connection, KeyLimit, ProviderNode, Settings,
+    Snapshot, WritableConfigStore,
 };
 use ambis_db::{backup, Connection as Db, Paths};
 use rusqlite::types::Value as Sql;
@@ -64,6 +65,29 @@ impl Database {
     pub fn request_details(&self, filter: &Value) -> Result<Value, BridgeError> {
         let db = lock(self.reader.as_ref().unwrap_or(&self.writer));
         Ok(ambis_db::repos::usage::get_request_details(&db, filter)?)
+    }
+
+    pub(crate) fn model_lists(&self) -> Result<Lists, BridgeError> {
+        self.read(|db| {
+            let sql = "SELECT key, value FROM kv WHERE scope = 'modelLists'";
+            let lists = rows(db, sql, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            lists.into_iter().map(|(provider, list)| Ok((provider, parse(&list)?))).collect()
+        })
+    }
+
+    pub(crate) fn save_model_list(&self, provider: &str, list: &List) -> Result<(), BridgeError> {
+        self.write(|tx| {
+            let sql = "INSERT OR REPLACE INTO kv (scope, key, value) VALUES ('modelLists', ?1, ?2)";
+            tx.execute(sql, [provider, &json_text(list)?])?;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn forget_model_list(&self, provider: &str) -> Result<(), BridgeError> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM kv WHERE scope = 'modelLists' AND key = ?1", [provider])?;
+            Ok(())
+        })
     }
 
     /// Salinan pengaman sebelum perubahan besar. Hanya tiga yang terbaru yang disimpan.
@@ -130,7 +154,8 @@ fn read_config(db: &Sqlite) -> ambis_db::Result<Snapshot> {
         snap.proxy_pools.push(parse(&data)?);
     }
 
-    let sql = "SELECT id, key, name, machineId, isActive, accessRestricted, accessAllow
+    let sql = "SELECT id, key, name, machineId, isActive, accessRestricted, accessAllow,
+                 note, limitType, limitValue, limitReset, expiresAt
                FROM apiKeys ORDER BY rowid";
     let keys = rows(db, sql, |r| {
         let key = ApiKey {
@@ -141,6 +166,13 @@ fn read_config(db: &Sqlite) -> ambis_db::Result<Snapshot> {
             is_active: r.get(4)?,
             access_restricted: r.get(5)?,
             access_allow: Vec::new(),
+            note: r.get(7)?,
+            limit: KeyLimit::from_columns(
+                r.get::<_, Option<String>>(8)?.as_deref(),
+                r.get(9)?,
+                r.get::<_, Option<String>>(10)?.as_deref(),
+            ),
+            expires_at: r.get(11)?,
         };
         Ok((key, r.get::<_, String>(6)?))
     })?;
@@ -159,7 +191,7 @@ fn read_config(db: &Sqlite) -> ambis_db::Result<Snapshot> {
     }
 
     let mut pricing = Map::new();
-    let entries = rows(db, "SELECT scope, key, value FROM kv ORDER BY rowid", |r| {
+    let entries = rows(db, "SELECT scope, key, value FROM kv WHERE scope <> 'modelLists' ORDER BY rowid", |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
     })?;
     for (scope, key, value) in entries {
@@ -225,9 +257,17 @@ pub(crate) fn write_config(tx: &Transaction<'_>, snap: &Snapshot) -> ambis_db::R
             k.is_active.into(),
             k.access_restricted.into(),
             json_text(&k.access_allow)?.into(),
+            k.note.clone().into(),
+            k.limit.map(|l| l.kind.as_str().to_owned()).into(),
+            k.limit.map(|l| l.value).into(),
+            k.limit.map(|l| l.reset.as_str().to_owned()).into(),
+            k.expires_at.clone().into(),
         ])
     });
-    let columns = ["id", "key", "name", "machineId", "isActive", "accessRestricted", "accessAllow"];
+    let columns = [
+        "id", "key", "name", "machineId", "isActive", "accessRestricted", "accessAllow", "note",
+        "limitType", "limitValue", "limitReset", "expiresAt",
+    ];
     sync_table(tx, "apiKeys", &columns, false, rows)?;
 
     let rows = snap.combos.iter().map(|c| {

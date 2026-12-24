@@ -1,0 +1,75 @@
+# Data provider diterbitkan saat tag data-YYYYMMDDNN didorong. Cara pakai: docs/rilis.md.
+name: Data provider
+
+on:
+  push:
+    tags: ["data-[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency: provider-data
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      # Dikunci ke commit, karena hasilnya dipakai di komputer pengguna.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Cocokkan tag dengan data.json
+        run: |
+          revision=$(jq -r .revision crates/engine/assets/data.json)
+          [ "data-$revision" = "$GITHUB_REF_NAME" ] || { echo "data.json revisi $revision, tag $GITHUB_REF_NAME"; exit 1; }
+
+      - name: Pastikan datanya bisa dipakai
+        run: |
+          rustup toolchain install stable --profile minimal
+          (cd web && npm ci && npm run build)
+          cargo test --locked -p ambis-engine -p ambis-shared
+          cargo test --locked -p ambis-router --test provider_data
+
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: rilis
+    permissions:
+      contents: write
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Siapkan
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo build --release --locked -p ambis-release
+          mkdir data
+
+      # Kunci hanya terlihat oleh langkah ini.
+      - name: Tanda tangani
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: target/release/ambis-release data release/update-key.pub data
+
+      # Rilis tetap bernama `provider-data`, ditandai pra-rilis supaya bukan "rilis terbaru" aplikasi.
+      - name: Terbitkan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view provider-data > /dev/null 2>&1 || gh release create provider-data \
+            --prerelease --latest=false --target "$GITHUB_SHA" --title "Data provider" \
+            --notes "Alamat, model, dan harga provider. Diunduh sendiri oleh AmbisRouter; tidak perlu diunduh manual."
+          gh release upload provider-data data/provider-data.signed --clobber

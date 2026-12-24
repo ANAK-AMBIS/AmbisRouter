@@ -1,12 +1,13 @@
 //! Parity endpoint model 9router. Lead: `admin_api::router().merge(models::router())`.
 
-use crate::{ApiError, ApiResult, Components};
-use ambis_shared::providers;
+use crate::{live_models, ApiError, ApiResult, Components};
+use ambis_shared::providers::{self, ModelPreset};
 use axum::extract::{Query, State};
 use axum::routing::{get, put as put_route};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -31,7 +32,8 @@ pub fn router() -> Router<Arc<Components>> {
             "/models/availability",
             get(availability_list).post(availability_post),
         )
-        .route("/models/catalog-sync", get(catalog_sync))
+        .route("/models/catalog-sync", get(catalog_sync).post(sync_now))
+        .route("/catalog", get(catalog))
 }
 
 fn ok(value: Value) -> ApiResult {
@@ -75,15 +77,16 @@ fn alias_for(aliases: &std::collections::HashMap<String, String>, full: &str) ->
 
 pub async fn list(State(state): State<Arc<Components>>) -> ApiResult {
     let snap = state.loader.snapshot();
+    let lists = live_models::saved(&state);
     let mut models = Vec::new();
     for preset in providers::visible() {
         let disabled: &[String] = snap
             .disabled_models
-            .get(preset.alias)
+            .get(&preset.alias)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        for model in providers::models_for(preset.alias) {
-            if disabled.iter().any(|id| id == model.id) {
+        for model in live_models::models_of(&lists, &preset.id) {
+            if disabled.iter().any(|id| *id == model.id) {
                 continue;
             }
             let full = format!("{}/{}", preset.alias, model.id);
@@ -379,6 +382,31 @@ pub async fn availability_post(
     ok(json!({ "ok": true }))
 }
 
-pub async fn catalog_sync(State(_state): State<Arc<Components>>) -> ApiResult {
-    ok(json!({ "syncedAt": null, "catalog": null }))
+/// Kapan daftar model tiap provider terakhir diambil langsung.
+pub async fn catalog_sync(State(state): State<Arc<Components>>) -> ApiResult {
+    let lists = live_models::saved(&state);
+    let synced: HashMap<_, _> = lists.iter().map(|(provider, list)| (provider, list.synced_at)).collect();
+    ok(json!({ "syncedAt": synced.values().max(), "providers": synced }))
+}
+
+/// Ambil daftar model satu provider sekarang juga.
+pub async fn sync_now(State(state): State<Arc<Components>>, Json(body): Json<Value>) -> ApiResult {
+    let provider = req_str(&body, "provider")?;
+    let list = live_models::refresh(&state, &provider).await.map_err(ApiError::bad)?;
+    ok(json!({ "provider": provider, "models": list.models.len(), "syncedAt": list.synced_at }))
+}
+
+/// Katalog untuk dashboard, dengan daftar langsung menggantikan daftar bawaan.
+pub async fn catalog(State(state): State<Arc<Components>>) -> ApiResult {
+    let lists = live_models::saved(&state);
+    let catalog = providers::catalog();
+    let mut models: HashMap<&str, Vec<ModelPreset>> =
+        catalog.models.iter().map(|(alias, list)| (alias.as_str(), list.clone())).collect();
+    let mut synced = HashMap::new();
+    for (provider, list) in &lists {
+        let key = providers::get(provider).map_or(provider.as_str(), |preset| &preset.alias);
+        models.insert(key, live_models::models_of(&lists, provider));
+        synced.insert(key, list.synced_at);
+    }
+    ok(json!({ "presets": catalog.presets, "models": models, "synced": synced }))
 }

@@ -1,10 +1,11 @@
 //! Pembaca database 9router untuk impor. Dibuka hanya-baca; tidak pernah menulis.
 
 use crate::contracts::{
-    ApiKey, BridgeError, Combo, ConfigStore, Connection, ProviderNode, Settings, Snapshot,
+    ApiKey, BridgeError, Combo, ConfigStore, Connection, KeyLimit, ProviderNode, Settings,
+    Snapshot,
 };
 use rusqlite::{types::ValueRef, Connection as SqliteConnection, OpenFlags, Statement};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
 pub struct SqliteStore {
@@ -236,6 +237,14 @@ fn load_api_keys(conn: &SqliteConnection, snap: &mut Snapshot) -> Result<(), Bri
                 "accessAllow".into(),
                 json_cell(row, "accessAllow", Value::Array(vec![])),
             );
+            put_string(&mut m, "note", cell(row, "note"));
+            put_string(&mut m, "expiresAt", cell(row, "expiresAt"));
+            let limit = KeyLimit::from_columns(
+                text(&cell(row, "limitType")).as_deref(),
+                cell(row, "limitValue").as_f64(),
+                text(&cell(row, "limitReset")).as_deref(),
+            );
+            m.insert("limit".into(), json!(limit));
             snap.api_keys
                 .push(serde_json::from_value::<ApiKey>(Value::Object(m))?);
         }

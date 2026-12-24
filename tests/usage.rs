@@ -16,6 +16,7 @@ fn event(n: u64) -> UsageEvent {
         cached_tokens: 5 + n,
         saved_tokens: 0,
         cost: 0.5,
+        api_key: None,
     }
 }
 
@@ -52,9 +53,9 @@ fn concurrent_records_are_all_kept_while_reading() {
             let db = &db;
             scope.spawn(move || (0..50).for_each(|n| db.record(&event(t * 50 + n)).unwrap()));
         }
-        scope.spawn(|| (0..20).for_each(|_| drop(db.usage_stats(None).unwrap())));
+        scope.spawn(|| (0..20).for_each(|_| drop(db.usage_stats(None, None).unwrap())));
     });
-    let stats = db.usage_stats(None).unwrap();
+    let stats = db.usage_stats(None, None).unwrap();
     assert_eq!(stats["totalRequests"], 400);
     assert_eq!(stats["totalErrors"], 200);
     assert_eq!(stats["averageLatencyMs"], 212);
@@ -74,11 +75,11 @@ fn importing_the_same_history_twice_adds_nothing() {
     });
     let rows = [row.clone(), row];
     assert_eq!(db.import_usage(&rows, true).unwrap(), 2);
-    assert_eq!(db.usage_stats(None).unwrap()["totalRequests"], 1, "pratinjau tidak menulis");
+    assert_eq!(db.usage_stats(None, None).unwrap()["totalRequests"], 1, "pratinjau tidak menulis");
     assert_eq!(db.import_usage(&rows, false).unwrap(), 2);
     assert_eq!(db.import_usage(&rows, false).unwrap(), 0);
 
-    let stats = db.usage_stats(Some("2026-01-01")).unwrap();
+    let stats = db.usage_stats(Some("2026-01-01"), None).unwrap();
     assert_eq!(stats["totalRequests"], 2);
     assert_eq!(stats["totalCachedTokens"], 8);
     assert_eq!(stats["totalErrors"], 0);

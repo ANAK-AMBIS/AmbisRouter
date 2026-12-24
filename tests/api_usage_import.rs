@@ -80,7 +80,7 @@ async fn import_shows_a_preview_and_can_be_repeated() {
     let again = run(false).await.unwrap().0;
     assert!(again["items"].as_object().unwrap().values().all(|item| item["added"] == 0), "{again}");
     assert_eq!(again["usage"], json!({ "added": 0, "same": 1 }));
-    assert_eq!(state.db.usage_stats(None).unwrap()["totalRequests"], 1);
+    assert_eq!(state.db.usage_stats(None, None).unwrap()["totalRequests"], 1);
     assert_eq!(serde_json::to_value(&*state.loader.snapshot()).unwrap(), serde_json::to_value(&*snap).unwrap());
 
     nine.execute("UPDATE combos SET models = '[\"ktr/lain\"]'", []).unwrap();

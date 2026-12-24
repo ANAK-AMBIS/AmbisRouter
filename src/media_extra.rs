@@ -82,6 +82,13 @@ async fn proxy(
     hint: Option<&str>,
 ) -> Response {
     let snap = state.loader.snapshot();
+    let allowed = match (requested, hint) {
+        (Some(model), _) => crate::key_access::check_model(&snap, model),
+        (None, provider) => crate::key_access::check_provider(&snap, provider.unwrap_or_default()),
+    };
+    if let Err(message) = allowed {
+        return error_response(StatusCode::FORBIDDEN, &message);
+    }
     let routes = match routes_for(state, &snap, requested, hint) {
         Ok(routes) => routes,
         Err(e) => return e,
@@ -264,9 +271,7 @@ async fn models_info(
         Some((a, m)) => (a, m),
         None => ("", model.as_str()),
     };
-    let provider = providers::get(alias_part)
-        .map(|p| p.id)
-        .unwrap_or_else(|| if alias_part.is_empty() { "" } else { alias_part });
+    let provider = providers::get(alias_part).map_or(alias_part, |p| &p.id);
     let found = lookup_catalog(alias_part, model_id);
     let alias = alias_of(&snap, &format!("{provider}/{model_id}"))
         .or_else(|| alias_of(&snap, &format!("{alias_part}/{model_id}")));
@@ -276,7 +281,7 @@ async fn models_info(
         "provider": provider,
         "exists": found.is_some(),
     });
-    if let Some((name, kind)) = found {
+    if let Some(ModelPreset { name, kind, .. }) = found {
         out["id"] = json!(format!("{provider}/{}", model_id));
         out["name"] = json!(name);
         out["kind"] = json!(kind);
@@ -287,30 +292,25 @@ async fn models_info(
     Json(out).into_response()
 }
 
-fn lookup_catalog(alias: &str, model_id: &str) -> Option<(&'static str, &'static str)> {
+fn lookup_catalog(alias: &str, model_id: &str) -> Option<&'static ModelPreset> {
     if model_id.is_empty() {
         return None;
     }
     let mut candidates: Vec<&str> = vec![alias];
     if let Some(preset) = providers::get(alias) {
-        candidates.push(preset.id);
-        candidates.push(preset.alias);
+        candidates.push(&preset.id);
+        candidates.push(&preset.alias);
     }
     for candidate in candidates {
         if candidate.is_empty() {
             continue;
         }
-        if let Some(m) = find_model(providers::models_for(candidate), model_id) {
-            return Some((m.name, m.kind));
+        if let Some(model) = find_model(providers::models_for(candidate), model_id) {
+            return Some(model);
         }
     }
     // Model tanpa prefix provider: cari di seluruh katalog.
-    for (_, models) in providers::PROVIDER_MODELS {
-        if let Some(m) = find_model(models, model_id) {
-            return Some((m.name, m.kind));
-        }
-    }
-    None
+    providers::catalog().models.values().find_map(|models| find_model(models, model_id))
 }
 
 fn find_model(models: &'static [ModelPreset], id: &str) -> Option<&'static ModelPreset> {

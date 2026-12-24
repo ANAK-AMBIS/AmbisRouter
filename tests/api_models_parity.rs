@@ -334,7 +334,7 @@ async fn availability_lists_and_clears_model_lock() {
 }
 
 #[tokio::test]
-async fn catalog_sync_is_stub() {
+async fn nothing_is_synced_at_first() {
     let (base, _) = spawn("catalog", Snapshot::default()).await;
     let body: Value = reqwest::Client::new()
         .get(format!("{base}/models/catalog-sync"))
@@ -345,5 +345,5 @@ async fn catalog_sync_is_stub() {
         .await
         .unwrap();
     assert_eq!(body["syncedAt"], Value::Null);
-    assert_eq!(body["catalog"], Value::Null);
+    assert_eq!(body["providers"], json!({}));
 }

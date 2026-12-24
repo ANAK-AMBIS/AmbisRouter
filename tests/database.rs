@@ -130,7 +130,7 @@ fn json_data_moves_once_and_the_originals_are_kept() {
     for start in 1..=2 {
         let db = Database::open(&dir).unwrap();
         same(&db.load().unwrap(), &config);
-        let stats = db.usage_stats(None).unwrap();
+        let stats = db.usage_stats(None, None).unwrap();
         assert_eq!(stats["totalRequests"], 3, "start ke-{start}");
         assert_eq!(stats["totalPromptTokens"], 15);
         assert_eq!(stats["totalErrors"], 1);
@@ -213,7 +213,7 @@ fn a_backup_holds_the_config_and_history() {
     std::fs::copy(&file, Database::file(&restored)).unwrap();
     let copy = Database::open(&restored).unwrap();
     same(&copy.load().unwrap(), &config);
-    assert_eq!(copy.usage_stats(None).unwrap()["totalRequests"], 3);
+    assert_eq!(copy.usage_stats(None, None).unwrap()["totalRequests"], 3);
     drop((db, copy));
     std::fs::remove_dir_all(&dir).unwrap();
     std::fs::remove_dir_all(&restored).unwrap();

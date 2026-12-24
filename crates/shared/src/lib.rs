@@ -151,6 +151,79 @@ pub struct ApiKey {
     pub access_restricted: bool,
     #[serde(default, alias = "accessAllow")]
     pub access_allow: Vec<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub limit: Option<KeyLimit>,
+    /// ISO 8601; kosong berarti berlaku terus.
+    #[serde(default, rename = "expiresAt", alias = "expires_at")]
+    pub expires_at: Option<String>,
+}
+
+/// Satu batas pemakaian per periode untuk sebuah API key.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeyLimit {
+    #[serde(rename = "type")]
+    pub kind: LimitKind,
+    pub value: f64,
+    pub reset: LimitReset,
+}
+
+impl KeyLimit {
+    /// Dari kolom `limitType`, `limitValue`, dan `limitReset`, dibaca seperti 9router.
+    pub fn from_columns(kind: Option<&str>, value: Option<f64>, reset: Option<&str>) -> Option<Self> {
+        let kind = match kind? {
+            "" => return None,
+            "tokens" => LimitKind::Tokens,
+            _ => LimitKind::Usd,
+        };
+        let reset = match reset.unwrap_or_default() {
+            "daily" => LimitReset::Daily,
+            "weekly" => LimitReset::Weekly,
+            "monthly" => LimitReset::Monthly,
+            _ => LimitReset::Never,
+        };
+        value.filter(|value| *value > 0.0).map(|value| Self { kind, value, reset })
+    }
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LimitKind {
+    Usd,
+    Tokens,
+}
+
+impl LimitKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Usd => "usd",
+            Self::Tokens => "tokens",
+        }
+    }
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LimitReset {
+    Never,
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl LimitReset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Daily => "daily",
+            Self::Weekly => "weekly",
+            Self::Monthly => "monthly",
+        }
+    }
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -237,10 +310,14 @@ pub struct UsageEvent {
     /// Dolar menurut harga API; taksiran untuk akun langganan.
     #[serde(default)]
     pub cost: f64,
+    /// API key `/v1` yang dipakai. Tidak pernah ikut keluar lewat JSON.
+    #[serde(skip)]
+    pub api_key: Option<String>,
 }
 
 #[cfg(all(test, feature = "ts"))]
 mod ts_export {
+    use super::providers::{ModelPreset, ProviderPreset};
     use super::*;
     use std::fs;
     use std::path::PathBuf;
@@ -315,6 +392,10 @@ mod ts_export {
             "accessRestricted?: boolean",
             "accessAllow?: Array<string>",
         ]));
+        for part in [decl::<LimitKind>(), decl::<LimitReset>(), iface::<KeyLimit>(&[])] {
+            out.push_str("\n\n");
+            out.push_str(&part);
+        }
         out.push_str("\n\n");
         out.push_str(&iface::<Combo>(&[]));
         out.push_str("\n\n");
@@ -332,12 +413,16 @@ mod ts_export {
         out.push_str(&iface::<Route>(&[]));
         out.push_str("\n\n");
         out.push_str(&iface::<UsageEvent>(&[]));
+        for part in [iface::<ProviderPreset>(&[]), iface::<ModelPreset>(&[])] {
+            out.push_str("\n\n");
+            out.push_str(&part);
+        }
         out.push('\n');
 
         // ponytail: self-check — every required DTO must be present before we overwrite the file.
         for name in [
             "Format", "Settings", "Connection", "ProviderNode", "ApiKey", "Combo", "Snapshot",
-            "Credentials", "Route", "UsageEvent",
+            "Credentials", "Route", "UsageEvent", "ProviderPreset", "ModelPreset",
         ] {
             assert!(
                 out.contains(&format!(" {name} ")),
@@ -360,7 +445,7 @@ mod tests {
 
     #[test]
     fn provider_catalog_matches_9router_registry() {
-        assert!(providers::PRESETS.len() > 100);
+        assert!(providers::catalog().presets.len() > 100);
         let openrouter = providers::get("openrouter").expect("openrouter preset");
         assert_eq!(openrouter.name, "OpenRouter");
         assert_eq!(openrouter.alias, "openrouter");
