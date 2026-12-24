@@ -2,7 +2,7 @@
 //! Chat dengan konteks panjang / gambar base64 gampang melewati batas default.
 
 use ambis_router::{router, Components, Connection, Snapshot, StaticStore};
-use axum::{body::Bytes, extract::State, http::StatusCode, Json};
+use axum::{body::Bytes, extract::{DefaultBodyLimit, State}, http::StatusCode, Json};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
@@ -29,6 +29,8 @@ async fn spawn() -> (String, Arc<Mutex<usize>>) {
     let upstream_base = serve(
         axum::Router::new()
             .route("/v1/chat/completions", axum::routing::post(upstream))
+            // Tanpa ini tiruannya sendiri yang menjawab 413, dan tes gagal kadang-kadang.
+            .layer(DefaultBodyLimit::disable())
             .with_state(seen.clone()),
     )
     .await;
@@ -87,9 +89,6 @@ async fn chat_accepts_body_above_default_two_megabytes() {
     eprintln!("payload_bytes={}", serde_json::to_vec(&json!({"m":[{"role":"user","content":filler}]})).unwrap().len());
     let (status, body) = chat(&base, &filler).await.unwrap();
     eprintln!("big status={status} body={body} len_upstream={}", *seen.lock().unwrap());
-    // Regresi yang dicegah: axum default 2MB menolak body besar dengan 413.
-    // Bukti dari server nyata: body besar diteruskan ke upstream (WorkBuddy
-    // membalas 400 code 11101). Di test harness, spawned upstream gagal
-    // menerima stream 3MB, jadi cukup pastikan TIDAK 413 (limit lolos).
-    assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE, "body >2MB tak boleh 413: {body}");
+    assert_eq!(status, StatusCode::OK, "body >2MB harus diteruskan: {body}");
+    assert!(*seen.lock().unwrap() > filler.len(), "upstream harus menerima seluruh body");
 }
