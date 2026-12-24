@@ -1,4 +1,4 @@
-//! Port deploy proxy-pools + update versi dari 9router.
+//! Port deploy proxy-pools dari 9router.
 //! Contract-only: CLI nyata hanya dipanggil bila env `*_BIN` diset eksplisit.
 //! Path 9router asli: `POST /api/proxy-pools/{platform}-deploy` (tanpa `{id}`,
 //! source membuat pool baru). Di sini memakai path `{id}/deploy/{platform}`
@@ -24,7 +24,6 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/proxy-pools/netlify-deploy", axum::routing::post(deploy_new))
         .route("/proxy-pools/deno-deploy", axum::routing::post(deploy_new))
         .route("/proxy-pools/cloudflare-deploy", axum::routing::post(deploy_new))
-        .route("/version/update", axum::routing::post(version_update))
 }
 
 fn env_bin(name: &str) -> Option<String> {
@@ -175,21 +174,4 @@ pub async fn deploy_new(
         "platform": platform,
         "pool": { "id": id, "name": name },
     })))
-}
-
-/// POST /api/version/update — source menjalankan updater detached lalu exit.
-pub async fn version_update() -> Json<Value> {
-    let Some(bin) = env_bin("UPDATE_BIN") else {
-        // ponytail: tanpa updater native tidak ada fetch URL klien, tidak ada
-        // shell, tidak ada process::exit. Upgrade: wrapper updater resmi yang
-        // terverifikasi (bukan URL arbitrer) bila env UPDATE_BIN diset.
-        return unsupported("update");
-    };
-    // ponytail: fire-and-forget tanpa exit — test butuh server hidup.
-    // Upgrade: detached child + status endpoint sebelum menghentikan server.
-    if std::process::Command::new(bin).arg("update").spawn().is_err() {
-        tracing::warn!("updater spawn failed");
-        return unsupported("update");
-    }
-    Json(json!({ "success": true, "message": "Updater started" }))
 }

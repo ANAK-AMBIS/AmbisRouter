@@ -11,6 +11,7 @@ pub mod contracts;
 pub mod dashboard;
 pub mod dashboard_auth;
 pub mod database;
+pub mod desktop;
 mod ensemble;
 mod legacy;
 pub mod local_guard;
@@ -25,6 +26,7 @@ pub mod secrets;
 pub mod setup;
 pub mod store;
 pub mod token_saver;
+pub mod update;
 pub mod usage;
 
 pub use contracts::*;
@@ -69,6 +71,8 @@ pub struct Components {
     pub db: Arc<Database>,
     /// Config alat coding di komputer ini. Kosong di test, supaya config asli tidak tersentuh.
     pub machine: Option<cli_tools::Machine>,
+    /// Kosong di test, supaya tidak ada yang menghubungi tempat rilis atau menghentikan proses.
+    pub updater: Option<Arc<update::Updater>>,
 }
 
 impl Components {
@@ -105,6 +109,7 @@ impl Components {
             tokens: oauth::refresh::Tokens::default(),
             db,
             machine: None,
+            updater: None,
         }
     }
 }

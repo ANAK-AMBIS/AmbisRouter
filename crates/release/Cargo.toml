@@ -1,0 +1,12 @@
+[package]
+name = "ambis-release"
+version = "0.1.0"
+edition = "2021"
+description = "Format pembaruan AmbisRouter: daftar file rilis dan tanda tangannya"
+
+[dependencies]
+base64 = "0.22"
+ring = "0.17"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

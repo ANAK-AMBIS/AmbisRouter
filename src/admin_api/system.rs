@@ -1,5 +1,8 @@
 //! Endpoint sistem/parity: tags, health, init, version, shutdown.
 
+use crate::update::{Stop, VERSION};
+use crate::Components;
+use axum::extract::State;
 use axum::http::{
     header::{
         ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
@@ -9,6 +12,7 @@ use axum::http::{
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
+use std::sync::Arc;
 
 fn json_cors(value: serde_json::Value) -> Response {
     let mut res = Json(value).into_response();
@@ -55,20 +59,23 @@ pub async fn init() -> Response {
     (StatusCode::OK, "Initialized").into_response()
 }
 
-/// GET /api/version — tanpa network call.
-pub async fn version() -> Response {
+/// GET /api/version — hasil pemeriksaan terakhir, tanpa network call.
+pub async fn version(State(state): State<Arc<Components>>) -> Response {
+    let latest = state.updater.as_ref().and_then(|updater| updater.available());
     Json(json!({
-        "currentVersion": "0.1.0",
-        "latestVersion": "0.1.0",
-        "hasUpdate": false,
+        "currentVersion": VERSION,
+        "latestVersion": latest.as_deref().unwrap_or(VERSION),
+        "hasUpdate": latest.is_some(),
     }))
     .into_response()
 }
 
-/// POST /api/shutdown — parity kontrak; sengaja tidak menghentikan proses.
-pub async fn shutdown() -> Response {
-    // ponytail: contract-only — jangan panggil process::exit, test butuh server hidup.
-    tracing::info!("shutdown requested (parity only, server keeps running)");
+/// POST /api/shutdown.
+pub async fn shutdown(State(state): State<Arc<Components>>) -> Response {
+    if let Some(updater) = &state.updater {
+        tracing::info!("dihentikan lewat API");
+        updater.stop_soon(Stop::Quit);
+    }
     Json(json!({
         "success": true,
         "message": "Shutting down...",

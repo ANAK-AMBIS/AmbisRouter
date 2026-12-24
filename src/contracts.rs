@@ -116,11 +116,21 @@ pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var("DATA_DIR").ok().filter(|dir| !dir.is_empty()) {
         return PathBuf::from(dir);
     }
+    if let Some(dir) = portable_dir() {
+        return dir;
+    }
     let old = home_dir().join(".9router");
     if holds_our_data(&old) {
         return old;
     }
     app_dir("AmbisRouter", ".ambis-router")
+}
+
+/// Versi portable: `portable.txt` di sebelah exe berarti datanya ikut di folder yang sama.
+fn portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join("portable.txt").is_file().then(|| dir.join("data"))
 }
 
 /// `ambis-config.json` hilang setelah isinya pindah ke SQLite, jadi keduanya diperiksa.

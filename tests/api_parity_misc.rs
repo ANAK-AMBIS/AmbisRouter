@@ -406,8 +406,8 @@ async fn tags_health_version_init_shutdown_and_cors() {
             .await
             .unwrap(),
         json!({
-            "currentVersion": "0.1.0",
-            "latestVersion": "0.1.0",
+            "currentVersion": env!("CARGO_PKG_VERSION"),
+            "latestVersion": env!("CARGO_PKG_VERSION"),
             "hasUpdate": false,
         })
     );
@@ -432,7 +432,7 @@ async fn tags_health_version_init_shutdown_and_cors() {
         shutdown.json::<Value>().await.unwrap(),
         json!({ "success": true, "message": "Shutting down..." })
     );
-    // Shutdown parity tidak boleh menghentikan server.
+    // Tanpa proses aplikasi (test ini), server tetap jalan.
     assert_eq!(
         client
             .get(format!("{base}/version"))

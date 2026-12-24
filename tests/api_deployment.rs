@@ -15,7 +15,6 @@ const BIN_ENVS: &[&str] = &[
     "DEPLOY_NETLIFY_BIN",
     "DEPLOY_DENO_BIN",
     "DEPLOY_CLOUDFLARE_BIN",
-    "UPDATE_BIN",
 ];
 
 struct MemStore(Mutex<Snapshot>);
@@ -145,26 +144,6 @@ async fn deploy_payload_with_password_is_not_echoed() {
 }
 
 #[tokio::test]
-async fn version_update_without_bin_returns_unsupported_stub() {
-    clear_bins();
-    let base = spawn().await;
-    let response = reqwest::Client::new()
-        .post(format!("{base}/version/update"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.json::<Value>().await.unwrap(),
-        json!({
-            "success": false,
-            "error": "update requires native CLI",
-            "code": "UNSUPPORTED",
-        })
-    );
-}
-
-#[tokio::test]
 async fn version_get_still_returns_200() {
     clear_bins();
     let base = spawn().await;
@@ -175,7 +154,7 @@ async fn version_get_still_returns_200() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body: Value = response.json().await.unwrap();
-    assert_eq!(body["currentVersion"], "0.1.0");
+    assert_eq!(body["currentVersion"], env!("CARGO_PKG_VERSION"));
     assert_eq!(body["hasUpdate"], false);
 }
 

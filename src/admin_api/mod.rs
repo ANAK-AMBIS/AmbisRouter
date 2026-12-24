@@ -1,4 +1,5 @@
 pub mod aliases;
+pub mod app;
 pub mod cli_tools;
 pub mod combos;
 pub mod connections;
@@ -103,6 +104,7 @@ pub fn router() -> Router<Arc<Components>> {
         .route("/init", get(system::init))
         .route("/version", get(system::version))
         .route("/shutdown", post(system::shutdown))
+        .merge(app::router())
         .merge(models::router())
         .merge(provider_probes::router())
         .merge(cli_tools::router())

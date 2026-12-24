@@ -6,7 +6,7 @@ rust-version = "1.99"
 description = "Router AI lokal: satu alamat untuk semua provider, dipasang di komputer sendiri"
 
 [workspace]
-members = ["crates/shared", "crates/contracts", "crates/engine", "crates/db"]
+members = ["crates/shared", "crates/contracts", "crates/engine", "crates/db", "crates/release"]
 default-members = [".", "crates/shared", "crates/contracts", "crates/engine", "crates/db"]
 resolver = "2"
 
@@ -28,6 +28,7 @@ tokio = { version = "1", features = ["rt", "sync", "macros", "net", "time", "io-
 ambis-shared = { path = "crates/shared" }
 ambis-engine = { path = "crates/engine" }
 ambis-db = { path = "crates/db" }
+ambis-release = { path = "crates/release" }
 axum = "0.8"
 # Pra-1.0: naikkan versi minornya dengan sengaja, bukan otomatis.
 laravel-rust = { version = "0.5", default-features = false, features = ["database-sqlite"] }
@@ -61,3 +62,30 @@ tracing = "0.1"
 jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 toml_edit = "0.25"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.29", default-features = false, optional = true }
+winreg = { version = "0.56", optional = true }
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = { version = "0.1", optional = true }
+
+[features]
+# Exe yang dibagikan: tanpa jendela terminal di Windows, dengan ikon tray dan jalan saat login.
+desktop = ["dep:tray-icon", "dep:winreg", "dep:windows-sys", "dep:winresource"]
+# Linux: OpenSSL ikut di dalam exe, jadi tidak bergantung pada versi milik distro.
+vendored-tls = ["reqwest/native-tls-vendored"]
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = true
