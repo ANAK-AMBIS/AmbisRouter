@@ -29,7 +29,7 @@ Versi lama menyimpan data di `ambis-config.json` dan `usage.jsonl`. Saat pertama
 
 Data 9router disalin lewat **Settings → Periksa data 9router**: dashboard menunjukkan dulu apa yang baru, berbeda, dan sama. Data di sini hanya diganti kalau Anda mencentangnya, dan impor boleh diulang tanpa membuat data ganda. Password, login, dan aturan API key tidak ikut diimpor, begitu juga isi percakapan di riwayat 9router. Database aslinya hanya dibaca.
 
-Cakupan route: [BACKEND-PARITY.md](BACKEND-PARITY.md). Katalog: 118 provider, 143 preset, 1267 model.
+Cakupan route: [BACKEND-PARITY.md](BACKEND-PARITY.md). Katalog mengikuti 9router v0.6.5: 154 provider, 1582 model.
 
 ## Pasang
 
@@ -44,6 +44,8 @@ Windows SmartScreen bisa memperingatkan karena exe-nya belum memakai sertifikat 
 Saat pertama dijalankan, sebuah jendela menampilkan password dashboard, lalu browser terbuka. Setelah itu ikon AmbisRouter ada di dekat jam: klik untuk membuka dashboard, klik kanan untuk jalan saat login (mati kalau tidak dinyalakan), password baru, dan keluar.
 
 **Pembaruan:** router memeriksa halaman rilis GitHub sekali sehari dan hanya memberi tahu; matikan di **Settings → Aplikasi**. Versi baru diunduh dan dipasang setelah Anda menekan tombolnya. File yang tanda tangannya tidak cocok ditolak, dan kalau versi baru gagal jalan, versi lama dipakai lagi.
+
+**Data provider** (alamat, model, dan harga) diperiksa pada saat yang sama dan langsung diperbarui tanpa mengganti program, asalkan tanda tangannya cocok. Selain itu, daftar model diambil langsung dari provider tiap enam jam lewat satu akun ber-API key; kalau gagal, daftar terakhir tetap dipakai.
 
 **Menghapus:** lewat Settings → Apps di Windows. Alat coding yang tersambung dikembalikan ke pengaturan lamanya. Data Anda hanya dihapus kalau Anda memilihnya. Untuk versi portable, jalankan `.\ambis-router.exe uninstall` dulu, baru hapus foldernya.
 
@@ -147,6 +149,8 @@ Hanya isian yang diperlukan yang diubah; komentar dan setelan lain tetap. File a
 - `GET /api/import/9router` (pratinjau), `POST` dengan `{"overwrite": false}` (jalankan)
 
 Semua `/v1` memakai API key lewat `Authorization: Bearer`, `x-api-key`, atau `x-goog-api-key`. Model ditulis `provider/model`, nama alias, atau nama combo.
+
+Setiap API key bisa diberi batas dolar atau token (harian, mingguan, bulanan, atau sekali saja), masa berlaku, dan daftar model yang boleh dipakai, di **Endpoint & Key → Atur**. Key yang melewati batas dijawab 429 `quota_exceeded`, dan yang kedaluwarsa 401 `key_expired`. Pemakaian dihitung setelah jawaban selesai, jadi request yang sedang jalan bisa sedikit melewati batas.
 
 Provider yang jalur chat-nya belum didukung menjawab 501: Antigravity, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua provider `*-web`.
 

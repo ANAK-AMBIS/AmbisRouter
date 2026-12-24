@@ -10,7 +10,7 @@ Setiap rilis ditandatangani. Aplikasi yang sudah terpasang hanya menerima versi 
    cargo run -p ambis-release -- keygen "$HOME\ambis-kunci-rilis.txt" release\update-key.pub
    ```
 
-2. Di GitHub, buat environment `rilis` (Settings → Environments). Batasi ke tag `v*`, dan tambahkan diri sendiri sebagai reviewer kalau mau menyetujui setiap rilis.
+2. Di GitHub, buat environment `rilis` (Settings → Environments). Batasi ke tag `v*` dan `data-*`, dan tambahkan diri sendiri sebagai reviewer kalau mau menyetujui setiap rilis.
 
 3. Simpan kunci rahasia di environment itu:
 
@@ -30,6 +30,24 @@ Opsional: secret `GEMINI_OAUTH_CLIENT_ID` dan `GEMINI_OAUTH_CLIENT_SECRET` untuk
 2. Kalau dependensi berubah, jalankan `node scripts/licenses.mjs`.
 3. Commit, lalu dorong tag `vX.Y.Z`. GitHub membangun semua file, menandatanganinya, dan membuat **draf** rilis.
 4. Coba installer dari draf itu, lalu terbitkan. Pengguna baru melihatnya setelah diterbitkan.
+
+## Memperbarui data provider
+
+Alamat provider, daftar model, harga, dan kemampuan model bisa dikirim ke pengguna tanpa rilis aplikasi. Aplikasi memeriksanya sekali sehari dan langsung memakainya kalau tanda tangannya cocok dan revisinya lebih baru.
+
+1. Ambil 9router terbaru di folder terpisah, lalu buat ulang datanya:
+
+   ```powershell
+   $env:ROUTER_9ROUTER_ROOT = "C:\folder\9router"
+   node scripts/gen-registry.mjs; node scripts/gen-capabilities.mjs; node scripts/gen-pricing.mjs
+   node scripts/gen-provider-catalog.mjs $env:ROUTER_9ROUTER_ROOT
+   ```
+
+2. Di `crates/engine/assets/data.json`, naikkan `revision` (tanggal dan dua angka nomor urut) dan `source`. Isi `minVersion` dengan versi aplikasi yang dibutuhkan kalau datanya memakai kemampuan engine yang baru; aplikasi yang lebih lama akan menolaknya dan tetap memakai data lama.
+3. Jalankan `cargo test --workspace` dan baca perubahannya di git, terutama `base_url` dan `models_url`: ke alamat itulah API key pengguna dikirim.
+4. Commit, lalu dorong tag `data-<revision>`. GitHub menguji, menandatangani, dan **langsung menerbitkannya** di rilis `provider-data`, tanpa draf.
+
+Data yang sudah terpasang tidak bisa diturunkan. Untuk membatalkan, terbitkan data yang benar dengan revisi lebih tinggi.
 
 ## Isi rilis
 

@@ -33,7 +33,9 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 | Chat | `POST /v1/chat/completions`, `/v1/messages`, `/v1/messages/count_tokens` (lokal), `/v1/responses`, `/v1/responses/compact` |
 | Util | `POST /v1/search`, `/v1/systemone`, `GET|POST /v1/web/fetch`, `GET /v1/models/info` |
 | Proxy pools | `GET/POST /api/proxy-pools`, `GET/PUT/DELETE /api/proxy-pools/{id}`, `POST /api/proxy-pools/{id}/test` |
-| Aplikasi | `GET /api/app`, `PUT /api/app/autostart`, `POST /api/app/update/{check,install}`; `POST /api/shutdown` benar-benar menghentikan router |
+| Aplikasi | `GET /api/app`, `PUT /api/app/autostart`, `POST /api/app/update/{check,install}`, `POST /api/app/provider-data/check`; `POST /api/shutdown` benar-benar menghentikan router |
+| Batas API key | `PUT /api/keys/{id}` (`limit`, `expiresAt`, `accessAllow`, `note`), `GET /api/usage/keys`, `GET /api/usage/stats?keyId=` |
+| Katalog | `GET /api/catalog`, `GET/POST /api/models/catalog-sync` |
 | CLI tools | `GET /api/cli-tools`, `POST /api/cli-tools/{claude,codex,opencode,cline,copilot}/{apply,restore}`, `GET /api/cli-tools/all-statuses`, `GET/PUT /api/cli-tools/{tool}/settings` |
 | Console Log | `GET/DELETE /api/logs`, `GET /api/logs/stream` (SSE; 1000 baris terakhir, hanya di memori) |
 | Headroom | `GET /api/headroom/{status,extras}`, `POST /api/headroom/{start,stop,restart}` |
@@ -45,7 +47,7 @@ Status: **core dashboard + sebagian OAuth** — bukan 174/174 route.
 
 Sumber data: `ambis-router.sqlite` (skema `crates/db`). Impor SQLite 9router juga membaca `proxyPools`, `usageHistory`, `requestDetails` (tanpa isi percakapan), `customModels`, `disabledModels`, `mitmAlias`, dan `apiKeys.accessRestricted/accessAllow`.
 
-Data engine dibuat dari salinan 9router: `node scripts/gen-registry.mjs` (provider dan model), `node scripts/gen-capabilities.mjs` (kemampuan model), dan `node scripts/gen-pricing.mjs` (harga). Tes golden membandingkan hasil terjemahan dengan 9router asli.
+Acuannya 9router v0.6.5. Data engine dibuat dari salinannya: `node scripts/gen-registry.mjs` (provider dan model), `node scripts/gen-capabilities.mjs` (kemampuan model), `node scripts/gen-pricing.mjs` (harga), dan `node scripts/gen-provider-catalog.mjs` (katalog dashboard). Menerbitkannya tanpa rilis aplikasi: [docs/rilis.md](docs/rilis.md). Tes golden membandingkan hasil terjemahan dengan 9router asli.
 
 Sengaja berbeda dari 9router di jalur chat:
 
@@ -65,6 +67,9 @@ Akun dan login:
 - Login yang belum bisa diperpanjang otomatis: Qoder, Muse, Nous, dan Trae.
 
 ## Belum di-port
+
+- Dari v0.6.5: login ChatGPT dan Google AI Ultra (tidak ada di katalog), tingkat berpikir `persistent` Codex, lanjutan jawaban panjang Gemini 4, format berpikir Antigravity, login OAuth OpenCode Go/Zen, Jina Search, dan enkripsi data replay. Perubahan lain di `codex.js` belum ditinjau satu per satu.
+- Daftar model langsung hanya untuk akun ber-API key. Akun login (Claude, Codex, Copilot, dan lain-lain) memakai katalog bawaan. Batas token yang disebut provider di daftar itu belum dipakai, dan harga tidak diambil dari models.dev.
 
 - Chat: provider yang butuh protokol khusus (Antigravity, Cursor, Zed, Qoder, OpenCode gratis, MiMo gratis, Bedrock xAI, dan semua `*-web`) menjawab 501. `capacityAdapter` 9router belum ada.
 - Kuota provider di luar Claude, Codex, GitHub Copilot, Kiro, Gemini CLI, CodeBuddy CN, GLM, DeepSeek, Kimi, MiniMax, OpenCode Go, dan Command Code.

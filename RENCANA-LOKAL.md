@@ -1,6 +1,6 @@
 # Rencana: AmbisRouter sebagai 9router versi Rust yang diinstal per orang
 
-Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`), Tahap 4 selesai 2026-12-24 (branch `lokal/tahap-4`), Tahap 5 selesai 2026-12-24 (branch `lokal/tahap-5`), Tahap 6 selesai di kode 2026-12-24 (branch `lokal/tahap-6`) dan menunggu rilis pertama. Berikutnya Tahap 7.
+Status: disetujui 2026-12-23. Tahap 0 dan 1 selesai (branch `lokal/tahap-0-1`), Tahap 2 selesai 2026-12-24 (branch `lokal/tahap-2`), Tahap 3 selesai 2026-12-24 (branch `lokal/tahap-3`), Tahap 4 selesai 2026-12-24 (branch `lokal/tahap-4`), Tahap 5 selesai 2026-12-24 (branch `lokal/tahap-5`), Tahap 6 selesai di kode 2026-12-24 (branch `lokal/tahap-6`) dan menunggu rilis pertama. Butir pertama Tahap 7 selesai 2026-12-24 (branch `lokal/tahap-7`).
 Dokumen ini menggantikan [`PLAN-REWRITE-9ROUTER.md`](docs/arsip/PLAN-REWRITE-9ROUTER.md) untuk urutan kerja. Detail kontrak di dokumen lama (cooldown, timeout, bentuk error) tetap berlaku.
 
 ## Tujuan
@@ -38,7 +38,7 @@ Satu orang mengunduh satu file, menjalankannya, lalu browser terbuka ke dashboar
 7. CLI Tools, tunnel, headroom, MCP, pxpipe, updater, dan shutdown masih tiruan.
 8. Dashboard dibaca dari folder di komputer pembuat, jadi exe yang disalin ke komputer lain tidak punya tampilan.
 
-**Jarak dengan 9router asli:** salinan referensi kita v0.5.112, sedangkan versi terbaru v0.6.5 (22 Desember 2026), selisih 256 commit.
+**Jarak dengan 9router asli (saat rencana ditulis):** salinan referensi kita v0.5.112, sedangkan versi terbaru v0.6.5 (22 Desember 2026), selisih 256 commit. Ditutup di Tahap 7.
 
 ### Hasil tes dasar
 
@@ -152,8 +152,16 @@ Yang belum:
 
 ### Tahap 7: Menyusul
 
-- Kejar 9router v0.6.5: katalog model, batas per API key, provider baru. Data provider dibuat bisa diperbarui tanpa build ulang.
-- Provider tambahan (Cursor, Antigravity), media, tunnel, MCP.
+- [x] Kejar 9router v0.6.5: katalog model, batas per API key, provider baru. Data provider dibuat bisa diperbarui tanpa build ulang.
+- [ ] Provider tambahan (Cursor, Antigravity), media, tunnel, MCP.
+
+**Hasil butir pertama:** katalog, harga, kemampuan model, dan terjemahan format mengikuti v0.6.5 (154 provider, 1.582 model), dicocokkan dengan tes golden dari 9router asli. API key bisa diberi batas dolar atau token, masa berlaku, dan daftar model; sebelumnya daftar model tersimpan tetapi tidak pernah diterapkan. Data provider berupa satu file bertanda tangan yang diterbitkan terpisah dari aplikasi dan dipakai tanpa restart. Daftar model diambil langsung dari provider tiap enam jam untuk akun ber-API key. Semua diuji dengan provider dan tempat rilis **tiruan**.
+
+Yang belum:
+
+- Pembaruan data baru hidup setelah kunci tanda tangan dibuat, sama seperti pembaruan aplikasi. Alur GitHub-nya (`provider-data.yml`) belum pernah dijalankan.
+- Login ChatGPT dan Google AI Ultra, dan beberapa perubahan v0.6.5 lain. Daftarnya di [BACKEND-PARITY.md](BACKEND-PARITY.md).
+- Penyamaran identitas Claude Code yang ditambahkan 9router sengaja tidak ikut, dengan alasan yang sama seperti di "Tidak dikerjakan".
 
 ## Tidak dikerjakan
 
