@@ -1,88 +1,108 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from '../lib/api';
-  import { ui } from '../lib/stores';
+  import { filtering, ui } from '../lib/stores';
 
-  let lines: string[] = $state([]);
-  let errorsOnly = $state(false);
-  let polling = $state(false);
-  let timer: ReturnType<typeof setInterval> | undefined;
+  interface Line {
+    id: number;
+    ts: number;
+    level: string;
+    text: string;
+  }
+  const KEEP = 1000;
 
-  const isError = (line: string): boolean => {
-    const status = line.split('|').pop()?.trim();
-    return /^\d+$/.test(status ?? '') && Number(status) >= 400;
-  };
+  let lines = $state.raw<Line[]>([]);
+  let problemsOnly = $state(false);
+  let live = $state(false);
+  let paused = $state(false);
+  let box = $state<HTMLElement>();
+  let waiting: Line[] = [];
 
-  async function refresh(): Promise<void> {
+  const shown = $derived(
+    lines.filter(
+      (line) =>
+        (!problemsOnly || line.level === 'WARN' || line.level === 'ERROR') &&
+        (!$filtering || line.text.toLowerCase().includes($filtering)),
+    ),
+  );
+  const time = (ts: number) => new Date(ts).toLocaleTimeString('id-ID', { hour12: false });
+
+  /** Digabung per frame: banyak baris sekaligus tidak menggambar halaman berkali-kali. */
+  async function flush() {
+    if (paused || !waiting.length) return;
+    const stick = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const last = lines.at(-1)?.id ?? 0;
+    // Setelah tersambung ulang server mengirim baris tersimpan lagi; server yang baru mulai dari 1.
+    const fresh = waiting[0].id === 1 && last > 1 ? waiting : waiting.filter((line) => line.id > last);
+    lines = [...(fresh === waiting ? [] : lines), ...fresh].slice(-KEEP);
+    waiting = [];
+    await tick();
+    if (stick && box) box.scrollTop = box.scrollHeight;
+  }
+
+  onMount(() => {
+    const source = new EventSource('/api/logs/stream');
+    source.onopen = () => (live = true);
+    source.onerror = () => (live = false);
+    source.onmessage = (event) => {
+      waiting.push(JSON.parse(event.data));
+      if (waiting.length > KEEP) waiting.shift();
+    };
+    const timer = setInterval(() => void flush(), 200);
+    return () => {
+      clearInterval(timer);
+      source.close();
+    };
+  });
+
+  async function clear() {
     try {
-      const logs = await api.get('/usage/logs');
-      lines = Array.isArray(logs) ? logs.map(String) : [];
+      await api.del('/logs');
+      waiting = [];
+      lines = [];
     } catch (e) {
       ui.update((u) => ({ ...u, error: e instanceof Error ? e.message : String(e) }));
     }
   }
-
-  function toggleAuto(): void {
-    polling = !polling;
-    if (polling) {
-      void refresh();
-      timer = setInterval(() => void refresh(), 2000);
-    } else {
-      if (timer) clearInterval(timer);
-      timer = undefined;
-    }
-  }
-
-  onMount(() => {
-    void refresh();
-    toggleAuto();
-    return () => {
-      if (timer) clearInterval(timer);
-    };
-  });
-
-  onDestroy(() => {
-    if (timer) clearInterval(timer);
-  });
 </script>
 
 <div class="page-head">
   <div>
     <h2 class="page-title">Console Log</h2>
-    <p class="page-sub">Log request gateway real-time. Status ≥ 400 = error.</p>
+    <p class="page-sub">Yang sedang dikerjakan router, langsung. Isi percakapan tidak ikut dicatat.</p>
   </div>
   <div class="row-actions">
-    <button class="btn btn-ghost" onclick={() => (errorsOnly = !errorsOnly)}>
-      {errorsOnly ? 'Semua' : 'Error saja'}
+    <button class="btn btn-ghost" aria-pressed={problemsOnly} onclick={() => (problemsOnly = !problemsOnly)}>
+      {problemsOnly ? 'Tampilkan semua' : 'Masalah saja'}
     </button>
-    <button class="btn" onclick={toggleAuto}>
-      {polling ? 'Jeda' : 'Live'}
-    </button>
+    <button class="btn btn-ghost" onclick={() => (paused = !paused)}>{paused ? 'Lanjutkan' : 'Jeda'}</button>
+    <button class="btn" onclick={clear}>Bersihkan</button>
   </div>
 </div>
 
-<div class="card console-card">
+<div class="card">
   <div class="section-head">
     <h3 class="section-title">Log</h3>
-    <span class="muted">{lines.length} baris · auto-refresh 2 detik</span>
+    <span class="badge {live && !paused ? 'badge-live' : ''}">
+      {paused ? 'Dijeda' : live ? 'Langsung' : 'Menyambung…'}
+    </span>
   </div>
-  <div class="console">
-    {#each lines as line, i (i)}
-      {#if !errorsOnly || isError(line)}
-        <div class="log-line" class:log-error={isError(line)}>{line}</div>
-      {/if}
+  <div class="console" bind:this={box}>
+    {#each shown as line (line.id)}
+      <div class="log-line" class:warn={line.level === 'WARN'} class:bad={line.level === 'ERROR'}>
+        <span class="log-time">{time(line.ts)}</span> {line.text}
+      </div>
     {/each}
-    {#if lines.length === 0}
-      <div class="muted" style="padding:14px">Belum ada log.</div>
-    {/if}
+    {#if !shown.length}<div class="muted" style="padding:14px">Belum ada log.</div>{/if}
   </div>
 </div>
 
 <style>
   .console {
-    max-height: 560px;
+    height: calc(100vh - 300px);
+    min-height: 280px;
     overflow-y: auto;
-    background: #0a0a0a;
+    background: var(--inset);
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 8px 0;
@@ -90,12 +110,13 @@
     font-size: 12px;
   }
   .log-line {
-    padding: 4px 14px;
+    padding: 3px 14px;
     white-space: pre-wrap;
     word-break: break-word;
-    color: var(--muted);
     border-left: 2px solid transparent;
   }
-  .log-line:hover { background: #141414; color: var(--text); }
-  .log-error { color: #f0a0a0; border-left-color: #c05050; }
+  .log-line:hover { background: var(--surface-2); }
+  .log-time { color: var(--text-muted); }
+  .warn { color: var(--warning); border-left-color: var(--warning); }
+  .bad { color: var(--danger); border-left-color: var(--danger); }
 </style>

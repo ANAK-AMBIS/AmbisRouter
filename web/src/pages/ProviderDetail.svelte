@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import DataTable from '../components/DataTable.svelte';
+  import ProviderLogo from '../components/ProviderLogo.svelte';
+  import QuotaRows from '../components/QuotaRows.svelte';
   import { api } from '../lib/api';
   import { modelsFor, visiblePresets } from '../lib/catalog.generated';
-  import { accountStatus, accountStrategy } from '../lib/router';
+  import { accountStatus, accountStrategy, withProxyPool, type QuotaAnswer } from '../lib/router';
   import { data, loadAll, mutate, saveSettings } from '../lib/stores';
   import { asString, maskKey, segment } from '../lib/utils';
 
@@ -11,9 +13,7 @@
 
   const preset = $derived(visiblePresets().find((p) => p.id === providerId || p.alias === providerId));
   const displayName = $derived(preset?.name ?? providerId);
-  const logo = $derived(`/providers/${providerId}.png`);
-  const useLogo = $derived(providerId !== 'runcrate' && providerId !== 'nace');
-  const rows = $derived($data.connections.filter((c) => c.provider === providerId));
+  const rows = $derived($data.connections.filter((c) => c.provider === providerId) as any[]);
   const models = $derived(modelsFor(providerId));
   // Server mengenali provider lewat id-nya, bukan alias halaman ini.
   const strategyKey = $derived(preset?.id ?? providerId);
@@ -22,7 +22,6 @@
   // Login yang selesai dengan bertanya berkala ke server
   // (src/oauth/codebuddy.rs dan src/oauth/login.rs).
   const oauthIds = ['workbuddy', 'codebuddy-intl', 'codebuddy-cn', 'github', 'gemini-cli'];
-  const quotaIds = ['claude', 'codex', 'github', 'kiro', 'gemini-cli', 'codebuddy-cn', 'glm', 'glm-cn'];
   // Halaman ini bisa dibuka lewat id (`codebuddy-intl`) atau alias (`cbai`);
   // backend menerima keduanya, jadi kirim apa adanya asal dikenali.
   const oauthKey = $derived(
@@ -111,6 +110,19 @@
     }
   }
 
+  let pools = $state<any[]>([]);
+  onMount(async () => {
+    pools = (await api.get('/proxy-pools').catch(() => null))?.proxyPools ?? [];
+  });
+
+  async function setPool(c: any, pool: string) {
+    try {
+      await mutate('patch', `/connections/${segment(c.id)}`, { data: withProxyPool(c.data, pool) });
+    } catch {
+      // mutate already sets ui.error
+    }
+  }
+
   async function remove(c: any) {
     try {
       await mutate('del', `/connections/${segment(c.id)}`, {});
@@ -138,24 +150,15 @@
       stickyRoundRobinLimit: Math.max(1, Number((event.currentTarget as HTMLInputElement).value) || 1),
     });
 
-  interface Quota {
-    used: number;
-    total: number;
-    remaining: number;
-    resetAt: string | null;
-    unlimited: boolean;
-  }
   let quotaName = $state('');
-  let quota = $state<{ plan?: string; message?: string; quotas: Record<string, Quota> } | null>(null);
-  const amount = (n: number) => String(Math.round(n * 100) / 100);
-
+  let quota = $state<QuotaAnswer | null>(null);
   async function checkQuota(c: any) {
     quotaName = asString(c.name) || asString(c.email) || displayName;
-    quota = { message: 'Bertanya ke provider…', quotas: {} };
+    quota = { message: 'Bertanya ke provider…' };
     try {
       quota = await api.get(`/usage/${segment(c.id)}`);
     } catch (e) {
-      quota = { message: e instanceof Error ? e.message : 'Kuota gagal diperiksa.', quotas: {} };
+      quota = { message: e instanceof Error ? e.message : 'Kuota gagal diperiksa.' };
     }
   }
 </script>
@@ -164,11 +167,7 @@
   <section class="card section-card detail-card">
     <button class="btn btn-ghost" onclick={onback}>← Back to Providers</button>
     <div class="detail-hero">
-      {#if useLogo}
-        <img class="detail-logo" src={logo} alt={displayName} />
-      {:else}
-        <div class="detail-logo detail-initial">{providerId.slice(0, 2).toUpperCase()}</div>
-      {/if}
+      <ProviderLogo id={preset?.id ?? providerId} class="detail-logo" />
       <div>
         <h3 class="section-title">{displayName}</h3>
         <p class="section-sub">{providerId} · {preset?.category ?? '—'}</p>
@@ -185,7 +184,21 @@
     </div>
     <DataTable columns={columns} rows={rows} empty="Belum ada koneksi untuk provider ini.">
       {#snippet actions(c)}
-        {#if quotaIds.includes(strategyKey)}
+        {#if pools.length}
+          <select
+            class="pool-select"
+            aria-label="Proxy akun ini"
+            value={asString(c.data?.providerSpecificData?.proxyPoolId)}
+            onchange={(event) => setPool(c, event.currentTarget.value)}
+          >
+            <option value="">Proxy: setelan umum</option>
+            <option value="__none__">Tanpa proxy</option>
+            {#each pools as pool (pool.id)}
+              <option value={pool.id}>{pool.name}{pool.isActive ? '' : ' (nonaktif)'}</option>
+            {/each}
+          </select>
+        {/if}
+        {#if c.hasQuota}
           <button class="btn btn-small btn-ghost" onclick={() => checkQuota(c)}>Kuota</button>
         {/if}
         <button class="btn btn-small btn-ghost" onclick={() => toggle(c)}>
@@ -196,25 +209,9 @@
     </DataTable>
     {#if quota}
       <p class="section-sub">
-        <strong>Kuota {quotaName}</strong>{quota.plan ? ` · ${quota.plan}` : ''}{quota.message ? ` · ${quota.message}` : ''}
+        <strong>Kuota {quotaName}</strong>{quota.plan ? ` · ${quota.plan}` : ''}
       </p>
-      {#if Object.keys(quota.quotas).length}
-        <DataTable
-          columns={[
-            { key: 'name', label: 'Kuota' },
-            { key: 'used', label: 'Terpakai' },
-            { key: 'remaining', label: 'Sisa' },
-            { key: 'reset', label: 'Terisi lagi' },
-          ]}
-          rows={Object.entries(quota.quotas).map(([name, q]) => ({
-            id: name,
-            name,
-            used: q.unlimited ? '–' : `${amount(q.used)} / ${amount(q.total)}`,
-            remaining: q.unlimited ? 'tanpa batas' : amount(q.remaining),
-            reset: q.resetAt ? new Date(q.resetAt).toLocaleString('id-ID') : '–',
-          }))}
-        />
-      {/if}
+      <QuotaRows answer={quota} />
     {/if}
   </section>
 
@@ -285,3 +282,7 @@
     {/if}
   </section>
 </div>
+
+<style>
+  .pool-select { width: auto; padding: 4px 8px; font-size: 12px; }
+</style>

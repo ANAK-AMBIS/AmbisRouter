@@ -156,8 +156,8 @@
   .sortable { cursor: pointer; user-select: none; }
   .sortable:hover { color: var(--text); }
   .badge-err-strong {
-    color: #fafafa;
-    border-color: #c05050;
-    background: rgba(192, 80, 80, 0.35);
+    color: var(--danger);
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
   }
 </style>

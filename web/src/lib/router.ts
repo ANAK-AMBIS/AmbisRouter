@@ -54,3 +54,39 @@ export function accountStatus(conn: Record<string, any>): string {
   }
   return 'Aktif';
 }
+
+interface Quota {
+  used: number;
+  total: number;
+  remaining: number;
+  resetAt: string | null;
+  unlimited: boolean;
+  /** Saldo, bukan kuota: hanya sisanya yang diketahui. */
+  currency?: string;
+}
+
+export interface QuotaAnswer {
+  plan?: string | null;
+  message?: string;
+  quotas?: Record<string, Quota>;
+}
+
+const amount = (n: number): string => n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+
+/** Baris kuota siap tampil; `left` = sisa dalam persen, atau null kalau tidak ada batasnya. */
+export function quotaRows(quotas: QuotaAnswer['quotas']): { name: string; text: string; left: number | null }[] {
+  return Object.entries(quotas ?? {}).map(([name, q]) => {
+    if (q.unlimited) return { name, text: 'tanpa batas', left: null };
+    if (q.currency) return { name, text: `${amount(q.remaining)} ${q.currency}`, left: null };
+    const left = q.total > 0 ? Math.min(100, Math.max(0, Math.round((q.remaining / q.total) * 100))) : 0;
+    const count = q.total === 100 ? '' : ` (${amount(q.remaining)} dari ${amount(q.total)})`;
+    const reset = q.resetAt ? ` · terisi lagi ${new Date(q.resetAt).toLocaleString('id-ID')}` : '';
+    return { name, text: `sisa ${left}%${count}${reset}`, left };
+  });
+}
+
+/** Isi `data` koneksi setelah pool diganti; '' = ikut setelan umum, '__none__' = tanpa proxy. */
+export function withProxyPool(data: Record<string, any> | null, pool: string): Record<string, any> {
+  const { proxyPoolId: _old, ...own } = data?.providerSpecificData ?? {};
+  return { ...data, providerSpecificData: pool ? { ...own, proxyPoolId: pool } : own };
+}

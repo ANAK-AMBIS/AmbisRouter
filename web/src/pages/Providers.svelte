@@ -1,6 +1,7 @@
 <script lang="ts">
   import Dropdown from '../components/Dropdown.svelte';
   import Modal from '../components/Modal.svelte';
+  import ProviderLogo from '../components/ProviderLogo.svelte';
   import { visiblePresets, type ProviderPreset } from '../lib/catalog.generated';
   import { data, mutate, ui } from '../lib/stores';
   import { segment } from '../lib/utils';
@@ -8,10 +9,10 @@
   let { onopen }: { onopen: (id: string) => void } = $props();
 
   const categories = [
-    { key: 'webCookie', title: 'Web Cookie', desc: 'Login browser / cookie sesi.', avatar: 'cat-cookie', badge: 'badge-cookie', label: 'Cookie' },
-    { key: 'oauth', title: 'OAuth', desc: 'Koneksi OAuth resmi.', avatar: 'cat-oauth', badge: 'badge-oauth', label: 'OAuth' },
-    { key: 'freeTier', title: 'Free Tier', desc: 'Provider dengan kuota gratis.', avatar: 'cat-freetier', badge: 'badge-free', label: 'Free tier' },
-    { key: 'apikey', title: 'API Key', desc: 'Provider berbasis kunci API.', avatar: 'cat-apikey', badge: 'badge-apikey', label: 'API key' },
+    { key: 'webCookie', title: 'Web Cookie', desc: 'Login browser / cookie sesi.', badge: 'badge-cookie', label: 'Cookie' },
+    { key: 'oauth', title: 'OAuth', desc: 'Koneksi OAuth resmi.', badge: 'badge-oauth', label: 'OAuth' },
+    { key: 'freeTier', title: 'Free Tier', desc: 'Provider dengan kuota gratis.', badge: 'badge-free', label: 'Free tier' },
+    { key: 'apikey', title: 'API Key', desc: 'Provider berbasis kunci API.', badge: 'badge-apikey', label: 'API key' },
   ];
 
   const presets = $derived(visiblePresets().slice().sort((a, b) => a.name.localeCompare(b.name)));
@@ -146,13 +147,7 @@
             }}
           >
             <div class="p-top">
-              <div class={`p-avatar ${cat.avatar}`}>
-                {#if p.id !== 'runcrate' && p.id !== 'nace'}
-                  <img class="p-logo" src={`/providers/${p.id}.png`} alt={p.name} />
-                {:else}
-                  <span>{p.id.slice(0, 2).toUpperCase()}</span>
-                {/if}
-              </div>
+              <ProviderLogo id={p.id} class="p-avatar" />
               <div class="p-info">
                 <div class="p-name">{p.name}</div>
                 <div class="p-meta">

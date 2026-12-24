@@ -10,26 +10,11 @@
     logout,
   } from '../lib/stores';
   import { comboStrategies, comboStrategy as defaultStrategy } from '../lib/router';
-  import { asString } from '../lib/utils';
-
-  const levels = ['lite', 'full', 'ultra'];
+  import { setTheme, theme, themes } from '../lib/theme';
 
   let requireApiKey = $state(false);
   let comboStrategy = $state('fallback');
   let comboStickyRoundRobinLimit = $state<number | undefined>(0);
-
-  // Penghemat token: nama kuncinya sama dengan 9router.
-  let saver = $state({
-    rtkEnabled: false,
-    cavemanEnabled: false,
-    cavemanLevel: 'full',
-    ponytailEnabled: false,
-    ponytailLevel: 'full',
-    customPromptEnabled: false,
-    customPrompt: '',
-    headroomEnabled: false,
-    headroomUrl: '',
-  });
 
   let currentPassword = $state('');
   let newPassword = $state('');
@@ -42,29 +27,7 @@
     requireApiKey = Boolean(settings.requireApiKey ?? settings.require_api_key ?? true);
     comboStrategy = defaultStrategy(settings, '');
     comboStickyRoundRobinLimit = Number(settings.comboStickyRoundRobinLimit ?? 0);
-    saver = {
-      rtkEnabled: Boolean(settings.rtkEnabled),
-      cavemanEnabled: Boolean(settings.cavemanEnabled),
-      cavemanLevel: asString(settings.cavemanLevel) || 'full',
-      ponytailEnabled: Boolean(settings.ponytailEnabled),
-      ponytailLevel: asString(settings.ponytailLevel) || 'full',
-      customPromptEnabled: Boolean(settings.customPromptEnabled),
-      customPrompt: asString(settings.customPrompt),
-      headroomEnabled: Boolean(settings.headroomEnabled),
-      headroomUrl: asString(settings.headroomUrl),
-    };
   });
-
-  async function saveSaver(event: SubmitEvent) {
-    event.preventDefault();
-    reset();
-    try {
-      await saveSettings({ ...saver });
-      notice = 'Penghemat token tersimpan.';
-    } catch (cause) {
-      fail(cause);
-    }
-  }
 
   function reset() {
     notice = '';
@@ -233,50 +196,24 @@
   </div>
 
   <div class="card">
-    <div class="section-head"><h3 class="section-title">Penghemat token</h3></div>
-    <form class="form-grid" onsubmit={saveSaver}>
-      <label class="field field-wide checkbox-row">
-        <input type="checkbox" bind:checked={saver.rtkEnabled} />
-        <span>RTK: padatkan hasil alat yang panjang. Bagian tengah log panjang ikut dipotong.</span>
-      </label>
-      <label class="field field-wide checkbox-row">
-        <input type="checkbox" bind:checked={saver.cavemanEnabled} />
-        <span>Caveman: minta jawaban singkat</span>
-        <select aria-label="Tingkat Caveman" bind:value={saver.cavemanLevel}>
-          {#each levels as level (level)}<option value={level}>{level}</option>{/each}
-        </select>
-      </label>
-      <label class="field field-wide checkbox-row">
-        <input type="checkbox" bind:checked={saver.ponytailEnabled} />
-        <span>Ponytail: minta kode sesederhana mungkin</span>
-        <select aria-label="Tingkat Ponytail" bind:value={saver.ponytailLevel}>
-          {#each levels as level (level)}<option value={level}>{level}</option>{/each}
-        </select>
-      </label>
-      <label class="field field-wide checkbox-row">
-        <input type="checkbox" bind:checked={saver.customPromptEnabled} />
-        <span>Tambahkan pesan sistem sendiri</span>
-      </label>
-      {#if saver.customPromptEnabled}
-        <label class="field field-wide">
-          <span>Pesan sistem</span>
-          <textarea rows="3" maxlength="4000" bind:value={saver.customPrompt}></textarea>
+    <div class="section-head"><h3 class="section-title">Tampilan</h3></div>
+    <fieldset class="theme-options">
+      <legend class="hidden">Tema</legend>
+      {#each themes as option (option.id)}
+        <label class="theme-option">
+          <input type="radio" name="theme" checked={$theme === option.id} onchange={() => setTheme(option.id)} />
+          <span class="theme-swatch" aria-hidden="true">
+            {#each option.panes as pane (pane)}
+              <span class="theme-swatch-pane" data-theme={pane}><i></i><i></i><i></i></span>
+            {/each}
+          </span>
+          <span class="theme-text">
+            <span class="theme-name">{option.label}</span>
+            <span class="theme-hint">{option.hint}</span>
+          </span>
         </label>
-      {/if}
-      <label class="field field-wide checkbox-row">
-        <input type="checkbox" bind:checked={saver.headroomEnabled} />
-        <span>Headroom: padatkan lewat layanan Headroom yang sudah dipasang terpisah</span>
-      </label>
-      {#if saver.headroomEnabled}
-        <label class="field field-wide">
-          <span>Alamat Headroom</span>
-          <input placeholder="http://localhost:8787" bind:value={saver.headroomUrl} />
-        </label>
-      {/if}
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">Simpan penghemat token</button>
-      </div>
-    </form>
+      {/each}
+    </fieldset>
   </div>
 
   <div class="card">

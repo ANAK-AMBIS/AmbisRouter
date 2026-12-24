@@ -11,17 +11,12 @@
   import Playground from './pages/Playground.svelte';
   import Settings from './pages/Settings.svelte';
   import ConsoleLog from './pages/ConsoleLog.svelte';
+  import CliTools from './pages/CliTools.svelte';
+  import ProxyPools from './pages/ProxyPools.svelte';
+  import Quota from './pages/Quota.svelte';
+  import TokenSaver from './pages/TokenSaver.svelte';
   import { checkAuth, data, loadAll, login, session, ui } from './lib/stores';
 
-  const placeholders = [
-    'Pantau kuota provider dan batas harian.',
-    'Hemat token lewat kompresi riwayat chat.',
-    'Status dan pengaturan CLI tools lokal.',
-    'Konfigurasi proxy pool untuk routing.',
-    'Daftar skill yang tersedia.',
-    'Log konsol gateway real-time.',
-    'Pengaturan penerjemah permintaan.',
-  ];
   const mediaNames = ['Embedding', 'Image', 'Video', 'TTS', 'STT', 'System One', 'Web Fetch & Search'];
   const slugs = [
     'endpoint-key', 'providers', 'combos', 'usage', 'quota-tracker', 'token-saver',
@@ -134,6 +129,14 @@
             <Combos />
           {:else if $ui.activeTab === 3}
             <Usage />
+          {:else if $ui.activeTab === 4}
+            <Quota />
+          {:else if $ui.activeTab === 5}
+            <TokenSaver />
+          {:else if $ui.activeTab === 6}
+            <CliTools />
+          {:else if $ui.activeTab === 8}
+            <ProxyPools />
           {:else if $ui.activeTab === 10}
             <ConsoleLog />
           {:else if $ui.activeTab === 12}
@@ -145,14 +148,10 @@
               title={mediaNames[$ui.mediaChild]}
               text="Endpoint media belum tersedia di build Rust."
             />
+          {:else if $ui.activeTab === 9}
+            <EmptyPage title="Skills" text="Daftar skill yang tersedia." />
           {:else}
-            <EmptyPage
-              title={[
-                'Quota Tracker', 'Token Saver', 'CLI Tools', 'Proxy Pools',
-                'Skills', 'Console Log', 'Translator',
-              ][$ui.activeTab - 4] ?? 'Halaman'}
-              text={placeholders[$ui.activeTab - 4] ?? 'Belum tersedia.'}
-            />
+            <EmptyPage title="Translator" text="Pengaturan penerjemah permintaan." />
           {/if}
         </div>
       </main>
