@@ -9,6 +9,7 @@
   import Combos from './pages/Combos.svelte';
   import Usage from './pages/Usage.svelte';
   import Playground from './pages/Playground.svelte';
+  import Security from './pages/Security.svelte';
   import Settings from './pages/Settings.svelte';
   import ConsoleLog from './pages/ConsoleLog.svelte';
   import CliTools from './pages/CliTools.svelte';
@@ -22,7 +23,7 @@
   const slugs = [
     'endpoint-key', 'providers', 'combos', 'usage', 'quota-tracker', 'token-saver',
     'cli-tools', 'media-providers', 'proxy-pools', 'skills', 'console-log',
-    'translator', 'settings', 'playground',
+    'translator', 'settings', 'playground', 'keamanan',
   ];
 
   function hashFor(tab: number, child: number): string {
@@ -148,6 +149,8 @@
             <ConsoleLog />
           {:else if $ui.activeTab === 12}
             <Settings />
+          {:else if $ui.activeTab === 14}
+            <Security />
           {:else if $ui.activeTab === 13}
             <Playground />
           {:else if $ui.activeTab === 7}
